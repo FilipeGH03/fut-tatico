@@ -1,0 +1,335 @@
+/* Futebol Tático: tema claro e escuro por variáveis CSS (o canvas lê as --campo-*). */
+
+:root {
+  color-scheme: light;
+  --fundo: #f3f5f2;
+  --superficie: #ffffff;
+  --superficie-2: #e9ede8;
+  --borda: #cbd3c9;
+  --texto: #1b241c;
+  --texto-suave: #5a665b;
+  --destaque: #1f7a3d;
+  --destaque-texto: #ffffff;
+  --foco: #0b5cad;
+
+  --campo-fundo: #dfe6dc;
+  --campo-grama-1: #4fa35c;
+  --campo-grama-2: #468f52;
+  --campo-linha: #ffffff;
+  --campo-rede: rgba(255, 255, 255, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) {
+    color-scheme: dark;
+    --fundo: #121712;
+    --superficie: #1b221b;
+    --superficie-2: #252e25;
+    --borda: #364136;
+    --texto: #e6ece6;
+    --texto-suave: #9aa89a;
+    --destaque: #4cc26e;
+    --destaque-texto: #0c1a0f;
+    --foco: #7db8f0;
+
+    --campo-fundo: #0d120d;
+    --campo-grama-1: #2c6a39;
+    --campo-grama-2: #265e32;
+    --campo-linha: #e8efe8;
+    --campo-rede: rgba(255, 255, 255, 0.18);
+  }
+}
+
+:root[data-tema="escuro"] {
+  color-scheme: dark;
+  --fundo: #121712;
+  --superficie: #1b221b;
+  --superficie-2: #252e25;
+  --borda: #364136;
+  --texto: #e6ece6;
+  --texto-suave: #9aa89a;
+  --destaque: #4cc26e;
+  --destaque-texto: #0c1a0f;
+  --foco: #7db8f0;
+
+  --campo-fundo: #0d120d;
+  --campo-grama-1: #2c6a39;
+  --campo-grama-2: #265e32;
+  --campo-linha: #e8efe8;
+  --campo-rede: rgba(255, 255, 255, 0.18);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--fundo);
+  color: var(--texto);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--foco);
+  outline-offset: 2px;
+}
+
+/* Botões e campos */
+
+button,
+select {
+  font: inherit;
+  color: var(--texto);
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 0.35rem 0.7rem;
+  min-height: 2.1rem;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--superficie-2);
+}
+
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+button[aria-pressed="true"],
+button.ativo {
+  background: var(--destaque);
+  border-color: var(--destaque);
+  color: var(--destaque-texto);
+}
+
+.rotulo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.75rem;
+  color: var(--texto-suave);
+}
+
+.rotulo-texto {
+  font-size: 0.75rem;
+  color: var(--texto-suave);
+}
+
+.vazio {
+  color: var(--texto-suave);
+  margin: 0;
+}
+
+/* Barra superior */
+
+.barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem 1.25rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borda);
+}
+
+.barra-grupo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.barra-tema {
+  margin-left: auto;
+}
+
+.segmentos {
+  display: flex;
+}
+
+.segmentos button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+
+.segmentos button:first-child {
+  border-radius: 6px 0 0 6px;
+  margin-left: 0;
+}
+
+.segmentos button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+/* Corpo: campo + painel */
+
+.corpo {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+}
+
+.campo-area {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--campo-fundo);
+}
+
+.campo-area canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.painel {
+  background: var(--superficie);
+  border-left: 1px solid var(--borda);
+  overflow-y: auto;
+}
+
+.painel-conteudo {
+  padding: 0.9rem;
+}
+
+.painel h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.painel-campos {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.4rem 0.8rem;
+  margin: 0.9rem 0 0;
+}
+
+.painel-campos dt {
+  color: var(--texto-suave);
+}
+
+.painel-campos dd {
+  margin: 0;
+}
+
+.gaveta-alca {
+  display: none;
+}
+
+/* Rodapé */
+
+.rodape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.25rem;
+  padding: 0.5rem 0.9rem;
+  background: var(--superficie);
+  border-top: 1px solid var(--borda);
+}
+
+.rodape-grupo,
+.estatisticas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Celular: o painel lateral vira uma gaveta embaixo do campo (abaixo de 700 px) */
+
+@media (max-width: 699.98px) {
+  body {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .corpo {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+  }
+
+  .campo-area {
+    flex: none;
+    /* Proporção do campo (105 x 68 m) mais a margem de 3 m de cada lado. */
+    aspect-ratio: 111 / 74;
+  }
+
+  .painel {
+    border-left: 0;
+    border-top: 1px solid var(--borda);
+    overflow: visible;
+  }
+
+  .gaveta-alca {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.9rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--superficie-2);
+    font-weight: 600;
+  }
+
+  .gaveta-seta {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-135deg);
+    transition: transform 0.2s;
+  }
+
+  .painel.aberta .gaveta-seta {
+    transform: rotate(45deg);
+  }
+
+  .painel-conteudo {
+    display: none;
+    max-height: 50dvh;
+    overflow-y: auto;
+  }
+
+  .painel.aberta .painel-conteudo {
+    display: block;
+  }
+
+  .painel-conteudo h2 {
+    display: none;
+  }
+
+  .barra-tema {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gaveta-seta {
+    transition: none;
+  }
+}

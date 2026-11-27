@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Futebol Tático</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header class="barra" role="toolbar" aria-label="Controles">
+    <div class="barra-grupo">
+      <label class="rotulo">Esquema
+        <select id="esquema-escolha" disabled><option>4-3-3</option></select>
+      </label>
+      <label class="rotulo">Adversário
+        <select id="adversario-escolha" disabled><option>4-4-2 pressão alta</option></select>
+      </label>
+      <label class="rotulo">Cenário
+        <select id="cenario-escolha" disabled><option>Partida corrida</option></select>
+      </label>
+    </div>
+
+    <div class="barra-grupo" role="group" aria-label="Simulação">
+      <button type="button" id="sim-play" disabled aria-label="Iniciar">▶</button>
+      <button type="button" id="sim-pausa" disabled aria-label="Pausar">⏸</button>
+      <button type="button" id="sim-velocidade" disabled aria-label="Velocidade">1×</button>
+      <button type="button" id="sim-reiniciar" disabled aria-label="Reiniciar">⟲</button>
+    </div>
+
+    <div class="barra-grupo" role="group" aria-label="Fase do jogo">
+      <span class="rotulo-texto">Fase</span>
+      <div class="segmentos">
+        <button type="button" id="fase-ataque" class="ativo" disabled aria-pressed="true">Ataque</button>
+        <button type="button" id="fase-defesa" disabled aria-pressed="false">Defesa</button>
+        <button type="button" id="fase-transicao" disabled aria-pressed="false">Transição</button>
+      </div>
+    </div>
+
+    <button type="button" id="tema-alternar" class="barra-tema" aria-pressed="false">Tema</button>
+  </header>
+
+  <main class="corpo">
+    <section id="campo-area" class="campo-area" aria-label="Campo">
+      <canvas id="campo" role="img" aria-label="Campo de futebol visto de cima, 105 por 68 metros"></canvas>
+    </section>
+
+    <aside id="painel" class="painel" aria-label="Painel do jogador">
+      <button type="button" id="gaveta-alternar" class="gaveta-alca" aria-expanded="false" aria-controls="painel-conteudo">
+        Jogador
+        <span class="gaveta-seta" aria-hidden="true"></span>
+      </button>
+      <div id="painel-conteudo" class="painel-conteudo">
+        <h2>Jogador</h2>
+        <p class="vazio">Nenhum jogador selecionado.</p>
+        <dl class="painel-campos">
+          <dt>Função</dt><dd>—</dd>
+          <dt>Marcação</dt><dd>—</dd>
+          <dt>Cobre</dt><dd>—</dd>
+          <dt>Passes</dt><dd>—</dd>
+          <dt>Estilo</dt><dd>—</dd>
+        </dl>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="rodape">
+    <div class="rodape-grupo" role="group" aria-label="Overlays">
+      <span class="rotulo-texto">Overlays</span>
+      <button type="button" id="overlay-rede" disabled aria-pressed="false">Rede de passes</button>
+      <button type="button" id="overlay-cobertura" disabled aria-pressed="false">Cobertura</button>
+      <button type="button" id="overlay-linhas" disabled aria-pressed="false">Linhas livres</button>
+      <button type="button" id="overlay-buracos" disabled aria-pressed="false">Buracos</button>
+    </div>
+    <div id="estatisticas" class="estatisticas" aria-label="Estatísticas">
+      <span class="rotulo-texto">Estatísticas</span>
+      <span class="vazio">sem partida</span>
+    </div>
+  </footer>
+
+  <script type="module" src="src/ui/principal.js"></script>
+</body>
+</html>
