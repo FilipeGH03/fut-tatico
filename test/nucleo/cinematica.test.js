@@ -64,8 +64,7 @@ test('velocidade lateral: não "passa" pelo ponto fora da trajetória', () => {
   const ponto = { x: 2, y: 0 };
   const t = tempoChegada(lateral, ponto);
   assert.ok(t >= 0.7, `t=${t}`);
-  // continua contínuo: pequena mudança de ângulo não muda o resultado de forma brusca
-  const t2 = tempoChegada({ ...parado, vx: 7, vy: 0.5 }, ponto);
-  const t3 = tempoChegada({ ...parado, vx: 7, vy: 1.5 }, ponto);
-  assert.ok(Math.abs(t2 - t3) < 1, `t2=${t2} t3=${t3}`);
+  // desvio lateral pequeno (dentro do corpo): ainda conta como passar pelo ponto
+  const quase = tempoChegada({ ...parado, vx: 7, vy: 0.5 }, ponto);
+  assert.ok(Math.abs(quase - 2 / 7) < 0.01, `quase=${quase}`);
 });
