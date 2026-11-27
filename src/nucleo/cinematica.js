@@ -1,6 +1,6 @@
 // @ts-check
 
-import { BOLA } from './campo.js';
+import { BOLA, JOGADOR } from './campo.js';
 
 /**
  * Cinemática compartilhada (contrato 1.6): a mesma conta serve ao risco de
@@ -34,9 +34,14 @@ export function tempoChegada(jogador, ponto, reacao = 0.7) {
   const d0 = Math.hypot(dx0, dy0);
   if (d0 === 0) return 0;
 
-  // Passa pelo ponto ainda durante a reação.
-  const vAlong0 = (jogador.vx * dx0 + jogador.vy * dy0) / d0;
-  if (vAlong0 > 0 && vAlong0 * reacao >= d0) return d0 / vAlong0;
+  // Passa pelo ponto ainda durante a reação: só se a trajetória atual de fato
+  // cruza o ponto (desvio lateral dentro do corpo) a tempo.
+  const v2 = jogador.vx * jogador.vx + jogador.vy * jogador.vy;
+  if (v2 > 0) {
+    const tProj = (jogador.vx * dx0 + jogador.vy * dy0) / v2;
+    const lateral = Math.abs(dx0 * jogador.vy - dy0 * jogador.vx) / Math.sqrt(v2);
+    if (tProj > 0 && tProj <= reacao && lateral <= JOGADOR.raioCorpo) return tProj;
+  }
 
   const px = jogador.x + jogador.vx * reacao;
   const py = jogador.y + jogador.vy * reacao;
