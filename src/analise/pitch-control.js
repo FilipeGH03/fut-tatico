@@ -13,8 +13,8 @@ import { tempoChegada } from '../nucleo/cinematica.js';
 const ESCALA = 0.45;
 
 /** O snapshot (1.2) não traz atributos físicos; sem eles vale o padrão de `criarEsquema`. */
-const VEL_MAX_PADRAO = 8.5;
-const ACELERACAO_PADRAO = 3.5;
+export const VEL_MAX_PADRAO = 8.5;
+export const ACELERACAO_PADRAO = 3.5;
 
 /**
  * @typedef {object} JogadorPitch
