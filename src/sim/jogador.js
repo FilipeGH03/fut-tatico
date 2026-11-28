@@ -57,10 +57,17 @@ export function velocidade(j) {
 }
 
 /**
- * Avança um jogador um passo em direção ao alvo (muda `j` no lugar). A
- * velocidade desejada é a de chegada: sobe até `velMax` e cai com raiz da
- * distância restante, de modo que ele freia a tempo e para sobre o alvo. A
- * variação de velocidade por passo nunca passa de `aceleracao · dt`, então a
+ * Avança um jogador um passo em direção ao alvo (muda `j` no lugar). Dois modos:
+ *
+ * - chegada (padrão, `passagem` falso): a velocidade desejada sobe até `velMax` e
+ *   cai com raiz da distância restante, de modo que ele freia a tempo e para
+ *   sobre o alvo (posicionamento);
+ * - passagem (`passagem` verdadeiro, D12): o alvo é só uma direção a seguir, sem
+ *   frenagem. Ele acelera até o teto e passa direto pelo ponto, como supõe
+ *   `tempoChegada` (ir na bola, interceptar, pressionar). Quem chama troca de
+ *   alvo ou de modo ao chegar.
+ *
+ * A variação de velocidade por passo nunca passa de `aceleracao · dt`, então a
  * velocidade nunca passa de `velMax` (se começou dentro) nem a aceleração do
  * atributo. Sem alvo, ele freia até parar.
  *
@@ -70,6 +77,7 @@ export function velocidade(j) {
  * @param {number} [opcoes.velMax] teto de velocidade desta chamada (ex.: trote), nunca acima de `j.velMax`
  * @param {ReadonlyArray<Pick<Corpo, 'x'|'y'|'vx'|'vy'>>} [opcoes.vizinhos] outros jogadores a evitar
  * @param {number} [opcoes.dt] s
+ * @param {boolean} [opcoes.passagem] D12: sem frenagem, passa direto pelo alvo (padrão: chega e para)
  */
 export function passoJogador(j, alvo, opcoes = {}) {
   const dt = opcoes.dt ?? DT;
@@ -82,16 +90,24 @@ export function passoJogador(j, alvo, opcoes = {}) {
     const dx = alvo.x - j.x;
     const dy = alvo.y - j.y;
     const dist = Math.hypot(dx, dy);
-    // Já quase parado e o alvo ao alcance de uma frenagem neste passo: para sobre ele.
     const v0 = Math.hypot(j.vx, j.vy);
-    if (v0 <= a * dt && dist <= v0 * dt + 0.5 * a * dt * dt) {
+    if (opcoes.passagem) {
+      if (dist > 0) {
+        dvx = (dx / dist) * teto;
+        dvy = (dy / dist) * teto;
+      } else if (v0 > 0) {
+        // Exatamente sobre o alvo: segue na direção em que vinha, sem freio.
+        dvx = (j.vx / v0) * Math.min(v0, teto);
+        dvy = (j.vy / v0) * Math.min(v0, teto);
+      }
+    } else if (v0 <= a * dt && dist <= v0 * dt + 0.5 * a * dt * dt) {
+      // Já quase parado e o alvo ao alcance de uma frenagem neste passo: para sobre ele.
       j.x = alvo.x;
       j.y = alvo.y;
       j.vx = 0;
       j.vy = 0;
       return;
-    }
-    if (dist > 0) {
+    } else if (dist > 0) {
       // O último trecho cobre no máximo metade da distância restante por passo: sem ultrapassar o alvo.
       const vd = Math.min(teto, Math.sqrt(2 * a * FRACAO_FREIO * dist), (0.5 * dist) / dt);
       dvx = (dx / dist) * vd;
@@ -216,10 +232,11 @@ export function resolverColisoes(jogadores, iteracoes = 8) {
  * @param {Corpo[]} jogadores
  * @param {ReadonlyArray<{x:number, y:number}|null>} alvos mesmo índice de `jogadores`
  * @param {number} [dt]
+ * @param {ReadonlyArray<boolean>} [passagem] mesmo índice: `true` = alvo de passagem, sem frenagem (D12)
  */
-export function passoJogadores(jogadores, alvos, dt = DT) {
+export function passoJogadores(jogadores, alvos, dt = DT, passagem = []) {
   for (let i = 0; i < jogadores.length; i++) {
-    passoJogador(jogadores[i], alvos[i] ?? null, { vizinhos: jogadores, dt });
+    passoJogador(jogadores[i], alvos[i] ?? null, { vizinhos: jogadores, dt, passagem: passagem[i] === true });
   }
   resolverColisoes(jogadores);
 }
