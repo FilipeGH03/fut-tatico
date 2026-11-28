@@ -1,6 +1,6 @@
 // @ts-check
 
-import { criarEsquema, paraMetros, deMetros } from '../nucleo/esquema.js';
+import { criarEsquema, validarEsquema, paraMetros, deMetros } from '../nucleo/esquema.js';
 import { limitar01 } from '../nucleo/util.js';
 import { paraPixels, dePixels } from './escala.js';
 
@@ -85,6 +85,20 @@ export function criarEditor(formacao = FORMACAO_INICIAL) {
  */
 export function trocarFormacao(estado, formacao) {
   return { ...estado, esquema: criarEsquema(formacao), selecionado: null, arrasto: null };
+}
+
+/**
+ * Põe um esquema pronto (salvo, importado ou escolhido na lista) no lugar do
+ * atual: a seleção e o arrasto terminam. Esquema inválido lança erro (a tela
+ * só entrega os que passaram por `validarEsquema`).
+ * @param {EstadoEditor} estado
+ * @param {Esquema} esquema
+ * @returns {EstadoEditor}
+ */
+export function trocarEsquema(estado, esquema) {
+  const r = validarEsquema(esquema);
+  if (!r.ok) throw new Error(`Esquema inválido: ${r.erros.join(' ')}`);
+  return { ...estado, esquema, selecionado: null, arrasto: null };
 }
 
 /**

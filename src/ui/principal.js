@@ -5,6 +5,9 @@ import { desenharCampo } from './desenho-campo.js';
 import { desenharJogadores, desenharZona } from './desenho-jogadores.js';
 import { desenharSetas, desenharSetaEmArrasto } from './desenho-setas.js';
 import { criarPainel } from './painel-jogador.js';
+import { criarPainelTime } from './painel-time.js';
+import { criarPainelEsquemas } from './painel-esquemas.js';
+import { opcoesEsquemas, esquemaDaOpcao } from './time-esquemas.js';
 import { editarEsquema, zonaDoJogador } from './jogador-edicao.js';
 import {
   criarSetas,
@@ -19,12 +22,10 @@ import {
   setaEmArrasto,
   acharSeta,
 } from './passes.js';
-import { pressaoAlta442 } from '../nucleo/esquemas-prontos.js';
-import { FORMACOES } from '../nucleo/esquema.js';
 import {
   FASES,
   criarEditor,
-  trocarFormacao,
+  trocarEsquema,
   trocarFase,
   apertar,
   mover,
@@ -42,12 +43,75 @@ import {
 /** @typedef {import('./desenho-campo.js').CoresCampo} CoresCampo */
 /** @typedef {import('./desenho-jogadores.js').CoresJogadores} CoresJogadores */
 /** @typedef {import('./editor.js').EstadoEditor} EstadoEditor */
+/** @typedef {import('../nucleo/esquema.js').Esquema} Esquema */
+/** @typedef {import('../nucleo/persistencia.js').StorageLike} StorageLike */
 
 const CHAVE_TEMA = 'futebol-tatico.tema';
 const TEMAS = /** @type {const} */ (['claro', 'escuro']);
 
+/** Esquema inicial do adversário (opção da lista de esquemas). */
+const ADVERSARIO_INICIAL = 'pronto:pressaoAlta442';
+/** Esquema inicial do time (opção da lista de esquemas). */
+const ESQUEMA_INICIAL = 'formacao:4-3-3';
+
 /** @type {Vista | null} */
 let vistaAtual = null;
+
+/** @type {Esquema | null} */
+let adversarioAtual = null;
+
+/** Esquema do adversário escolhido na barra (para a simulação das próximas tarefas). */
+export function obterAdversario() {
+  return adversarioAtual;
+}
+
+/**
+ * Armazenamento do navegador. Só pegar `localStorage` já pode lançar (bloqueio
+ * de dados do site): nesse caso devolve um armazenamento que recusa com uma
+ * mensagem, e a persistência mostra o erro na tela.
+ * @returns {StorageLike}
+ */
+function obterStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    const recusar = () => {
+      throw new Error('O navegador bloqueou o armazenamento local.');
+    };
+    return { getItem: recusar, setItem: recusar };
+  }
+}
+
+/**
+ * Preenche um seletor com os grupos de esquemas e mantém o valor, se ainda existir.
+ * @param {HTMLSelectElement} select
+ * @param {import('./time-esquemas.js').GrupoOpcoes[]} grupos
+ * @param {string} valor
+ * @param {string} [extra] opção avulsa no topo (esquema importado), com o texto dela
+ */
+function preencherSeletor(select, grupos, valor, extra) {
+  /** @type {Element[]} */
+  const filhos = [];
+  if (extra) {
+    const o = document.createElement('option');
+    o.value = 'importado';
+    o.textContent = extra;
+    filhos.push(o);
+  }
+  for (const g of grupos) {
+    const grupo = document.createElement('optgroup');
+    grupo.label = g.rotulo;
+    for (const op of g.opcoes) {
+      const o = document.createElement('option');
+      o.value = op.valor;
+      o.textContent = op.rotulo;
+      grupo.append(o);
+    }
+    filhos.push(grupo);
+  }
+  select.replaceChildren(...filhos);
+  select.value = valor;
+}
 
 /** Vista do campo no último desenho (para as próximas tarefas: arrastar, setas). */
 export function obterVista() {
@@ -147,7 +211,13 @@ export function iniciar() {
   if (!ctx) throw new Error('Canvas 2D indisponível neste navegador');
 
   /** Estado do editor (formação, fase, seleção e arrasto); só `editor.js` o altera. */
-  let editor = criarEditor();
+  const storage = obterStorage();
+  let editor = trocarEsquema(criarEditor(), /** @type {Esquema} */ (esquemaDaOpcao(ESQUEMA_INICIAL)));
+  adversarioAtual = esquemaDaOpcao(ADVERSARIO_INICIAL);
+  let origemEsquema = ESQUEMA_INICIAL;
+  let origemAdversario = ADVERSARIO_INICIAL;
+  /** Nome do esquema no campo de nome (só reescrito quando o esquema muda de nome). */
+  let nomeNoCampo = '';
   /** Estado do modo "setas de passe" (arrasto da seta e seta selecionada); só `passes.js` o altera. */
   let setas = criarSetas();
 
@@ -178,13 +248,25 @@ export function iniciar() {
   // Painel do jogador selecionado: toda edição vira um esquema novo no editor.
   const formulario = porId('painel-form');
   const aviso = porId('painel-vazio');
-  const painelJogador = criarPainel(formulario, {
+  /** O painel guarda o adversário (alvos da marcação individual): trocar o adversário o recria. */
+  const montarPainelJogador = () =>
+    criarPainel(formulario, {
+      aoEditar: (edicao) => aplicar(editarEsquema(editor, edicao)),
+      adversario: adversarioAtual,
+    });
+  let painelJogador = montarPainelJogador();
+  // Parâmetros do time (altura da linha, compactação, largura, pressão).
+  const painelTime = criarPainelTime(porId('time-form'), {
     aoEditar: (edicao) => aplicar(editarEsquema(editor, edicao)),
-    adversario: pressaoAlta442(),
   });
   const atualizarPainel = () => {
     painelJogador.atualizar(editor);
+    painelTime.atualizar(editor.esquema);
     aviso.hidden = editor.selecionado !== null;
+    if (editor.esquema.nome !== nomeNoCampo) {
+      nomeNoCampo = editor.esquema.nome;
+      painelEsquemas.definirNome(nomeNoCampo);
+    }
   };
 
   const botaoPasses = /** @type {HTMLButtonElement} */ (porId('modo-passes'));
@@ -228,18 +310,67 @@ export function iniciar() {
     }
   });
 
-  // Formação: troca o esquema da casa.
+  // Esquemas: o do time (formações, prontos e salvos) e o do adversário.
   const seletorEsquema = /** @type {HTMLSelectElement} */ (porId('esquema-escolha'));
-  seletorEsquema.replaceChildren(
-    ...FORMACOES.map((f) => {
-      const o = document.createElement('option');
-      o.value = f;
-      o.textContent = f;
-      return o;
-    }),
+  const seletorAdversario = /** @type {HTMLSelectElement} */ (porId('adversario-escolha'));
+  const atualizarSeletores = () => {
+    const grupos = opcoesEsquemas(storage);
+    const importado = origemEsquema === 'importado' ? `Importado: ${editor.esquema.nome}` : undefined;
+    preencherSeletor(seletorEsquema, grupos, origemEsquema, importado);
+    preencherSeletor(seletorAdversario, grupos, origemAdversario);
+  };
+  seletorEsquema.addEventListener('change', () => {
+    const esquema = esquemaDaOpcao(seletorEsquema.value, storage);
+    if (!esquema) {
+      painelEsquemas.mostrar('erro', [`Não foi possível carregar o esquema "${seletorEsquema.value}".`]);
+      atualizarSeletores();
+      return;
+    }
+    origemEsquema = seletorEsquema.value;
+    aplicar(trocarEsquema(editor, esquema));
+    atualizarSeletores();
+  });
+  seletorAdversario.addEventListener('change', () => {
+    const esquema = esquemaDaOpcao(seletorAdversario.value, storage);
+    if (!esquema) {
+      painelEsquemas.mostrar('erro', [`Não foi possível carregar o adversário "${seletorAdversario.value}".`]);
+      atualizarSeletores();
+      return;
+    }
+    origemAdversario = seletorAdversario.value;
+    adversarioAtual = esquema;
+    painelJogador = montarPainelJogador();
+    atualizarPainel();
+  });
+
+  // Salvar, carregar, exportar e importar (o resultado e os erros aparecem no painel).
+  const painelEsquemas = criarPainelEsquemas(
+    {
+      nome: /** @type {HTMLInputElement} */ (porId('esquema-nome')),
+      salvar: /** @type {HTMLButtonElement} */ (porId('esquema-salvar')),
+      salvos: /** @type {HTMLSelectElement} */ (porId('salvos-escolha')),
+      carregar: /** @type {HTMLButtonElement} */ (porId('salvo-carregar')),
+      exportar: /** @type {HTMLButtonElement} */ (porId('esquema-exportar')),
+      importar: /** @type {HTMLButtonElement} */ (porId('esquema-importar')),
+      texto: /** @type {HTMLTextAreaElement} */ (porId('esquema-texto')),
+      mensagem: porId('esquema-mensagem'),
+    },
+    {
+      storage,
+      obterEsquema: () => editor.esquema,
+      aoCarregar: (esquema, origem) => {
+        origemEsquema = origem;
+        aplicar(trocarEsquema(editor, esquema));
+        atualizarSeletores();
+      },
+      aoSalvar: (esquema) => {
+        origemEsquema = `salvo:${esquema.nome}`;
+        aplicar(editarEsquema(editor, () => esquema));
+      },
+      aoMudarSalvos: atualizarSeletores,
+    },
   );
-  seletorEsquema.value = editor.esquema.formacao;
-  seletorEsquema.addEventListener('change', () => aplicar(trocarFormacao(editor, seletorEsquema.value)));
+  atualizarSeletores();
 
   // Fase: Ataque, Defesa ou Transição (cada uma é uma foto do esquema).
   const botoesFase = new Map(FASES.map((f) => [f, /** @type {HTMLButtonElement} */ (porId(`fase-${f}`))]));

@@ -14,7 +14,7 @@
         <select id="esquema-escolha"><option>4-3-3</option></select>
       </label>
       <label class="rotulo">Adversário
-        <select id="adversario-escolha" disabled><option>4-4-2 pressão alta</option></select>
+        <select id="adversario-escolha"><option>4-4-2 pressão alta</option></select>
       </label>
       <label class="rotulo">Cenário
         <select id="cenario-escolha" disabled><option>Partida corrida</option></select>
@@ -50,15 +50,45 @@
       <canvas id="campo" role="img" aria-label="Campo de futebol visto de cima, 105 por 68 metros"></canvas>
     </section>
 
-    <aside id="painel" class="painel" aria-label="Painel do jogador">
+    <aside id="painel" class="painel" aria-label="Painel do time e do jogador">
       <button type="button" id="gaveta-alternar" class="gaveta-alca" aria-expanded="false" aria-controls="painel-conteudo">
-        Jogador
+        Time e jogador
         <span class="gaveta-seta" aria-hidden="true"></span>
       </button>
       <div id="painel-conteudo" class="painel-conteudo">
-        <h2>Jogador</h2>
-        <p id="painel-vazio" class="vazio">Nenhum jogador selecionado. Toque em um jogador no campo.</p>
-        <div id="painel-form" class="painel-form"></div>
+        <section class="painel-secao" aria-labelledby="time-titulo">
+          <h2 id="time-titulo">Time</h2>
+          <div id="time-form" class="painel-form"></div>
+        </section>
+
+        <section class="painel-secao" aria-labelledby="jogador-titulo">
+          <h2 id="jogador-titulo">Jogador</h2>
+          <p id="painel-vazio" class="vazio">Nenhum jogador selecionado. Toque em um jogador no campo.</p>
+          <div id="painel-form" class="painel-form"></div>
+        </section>
+
+        <section class="painel-secao" aria-labelledby="esquemas-titulo">
+          <h2 id="esquemas-titulo">Esquemas</h2>
+          <div class="pj-linha">
+            <label for="esquema-nome">Nome do esquema</label>
+            <input type="text" id="esquema-nome" maxlength="60" autocomplete="off">
+            <button type="button" id="esquema-salvar">Salvar</button>
+          </div>
+          <div class="pj-linha pj-linha-acao">
+            <label for="salvos-escolha">Esquemas salvos</label>
+            <select id="salvos-escolha"></select>
+            <button type="button" id="salvo-carregar">Carregar</button>
+          </div>
+          <div class="pj-linha">
+            <label for="esquema-texto">Texto do esquema (JSON)</label>
+            <textarea id="esquema-texto" rows="4" spellcheck="false" placeholder="Exporte para copiar o esquema ou cole aqui um texto exportado e importe."></textarea>
+          </div>
+          <div class="painel-acoes">
+            <button type="button" id="esquema-exportar">Exportar texto</button>
+            <button type="button" id="esquema-importar">Importar texto</button>
+          </div>
+          <div id="esquema-mensagem" class="mensagem" role="status" hidden></div>
+        </section>
       </div>
     </aside>
   </main>
