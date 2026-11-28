@@ -70,9 +70,26 @@ export function tempoChegada(jogador, ponto, reacao = 0.7) {
   return t + (velMax - v0) / a + (dist - distAcel) / velMax;
 }
 
+/** Coeficiente de arrasto por massa (1/m): a = -K·v² (mesmo da física da bola). */
+const K = (0.5 * BOLA.densidadeAr * BOLA.arrasto * BOLA.area) / BOLA.massa;
+
 /**
- * Tempo (s) até a bola rasteira chegar ao destino, com a desaceleração de
- * rolagem de `BOLA.rolagem` (sem arrasto do ar). Infinity se ela para antes.
+ * Distância (m) que a bola rasteira percorre até parar ao sair com `v0`,
+ * sob a = -c - K·v² (D10): ln(1 + K·v0²/c) / (2K).
+ *
+ * @param {number} v0 m/s
+ * @returns {number}
+ */
+export function distanciaParadaBola(v0) {
+  if (!(v0 > 0)) return 0;
+  return Math.log(1 + (K * v0 * v0) / BOLA.rolagem) / (2 * K);
+}
+
+/**
+ * Tempo (s) até a bola rasteira chegar ao destino (D10): rolagem constante
+ * `BOLA.rolagem` (c) mais o arrasto do ar K·v², em forma fechada
+ * t = [atan(v0·√(K/c)) − atan(v·√(K/c))] / √(cK), com v a velocidade no destino.
+ * Infinity se ela para antes.
  *
  * @param {{x:number, y:number}} origem
  * @param {{x:number, y:number}} destino
@@ -83,8 +100,11 @@ export function tempoBola(origem, destino, velocidade) {
   const d = Math.hypot(destino.x - origem.x, destino.y - origem.y);
   if (d === 0) return 0;
   if (!(velocidade > 0)) return Infinity;
-  const a = BOLA.rolagem;
-  const resto = velocidade * velocidade - 2 * a * d;
-  if (resto < 0) return Infinity;
-  return (velocidade - Math.sqrt(resto)) / a;
+  if (d > distanciaParadaBola(velocidade)) return Infinity;
+  const c = BOLA.rolagem;
+  // v² no destino: (c + K·v0²)·e^(−2K·d) = c + K·v²
+  const v2 = ((c + K * velocidade * velocidade) * Math.exp(-2 * K * d) - c) / K;
+  const v = Math.sqrt(Math.max(0, v2));
+  const q = Math.sqrt(K / c);
+  return (Math.atan(velocidade * q) - Math.atan(v * q)) / Math.sqrt(c * K);
 }

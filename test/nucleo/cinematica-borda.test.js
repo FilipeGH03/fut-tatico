@@ -40,14 +40,17 @@ test('reacao 0 e simetria por rotacao', () => {
 test('tempoBola cresce com a distancia e e Infinity alem da distancia de parada', () => {
   const o = { x: 0, y: 0 };
   const v = 10;
-  const dMax = (v * v) / (2 * BOLA.rolagem);
+  const K = (0.5 * BOLA.densidadeAr * BOLA.arrasto * BOLA.area) / BOLA.massa;
+  const dMax = Math.log(1 + (K * v * v) / BOLA.rolagem) / (2 * K);
   let ant = 0;
-  for (const d of [1, 5, 20, 40, 49]) {
+  for (const d of [1, 5, 10, 20, dMax - 0.5]) {
     const t = tempoBola(o, { x: d, y: 0 }, v);
     assert.ok(t > ant && Number.isFinite(t));
     ant = t;
   }
-  assert.ok(Math.abs(tempoBola(o, { x: dMax, y: 0 }, v) - v / BOLA.rolagem) < 1e-6);
+  // na parada: t = atan(v0·√(K/c)) / √(cK)
+  const tParada = Math.atan(v * Math.sqrt(K / BOLA.rolagem)) / Math.sqrt(BOLA.rolagem * K);
+  assert.ok(Math.abs(tempoBola(o, { x: dMax - 1e-9, y: 0 }, v) - tParada) < 1e-3);
   assert.equal(tempoBola(o, { x: dMax + 0.01, y: 0 }, v), Infinity);
 });
 

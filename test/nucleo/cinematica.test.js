@@ -38,6 +38,8 @@ test('reação maior atrasa a chegada', () => {
   assert.ok(tempoChegada(parado, p, 1) > tempoChegada(parado, p, 0.7));
 });
 
+const K = (0.5 * BOLA.densidadeAr * BOLA.arrasto * BOLA.area) / BOLA.massa;
+
 test('tempoBola cresce com a distância', () => {
   const o = { x: 0, y: 0 };
   const t5 = tempoBola(o, { x: 5, y: 0 }, 10);
@@ -45,14 +47,31 @@ test('tempoBola cresce com a distância', () => {
   assert.ok(t5 > 0 && t20 > t5);
 });
 
-test('tempoBola: sem atrito seria d/v; confere à mão', () => {
-  // v=10, a=1, d=20: t = 10 - sqrt(100-40)
-  const t = tempoBola({ x: 0, y: 0 }, { x: 20, y: 0 }, 10);
-  assert.ok(Math.abs(t - (10 - Math.sqrt(60))) < 1e-9);
+test('tempoBola: passe rasteiro confere com a fórmula fechada da D10', () => {
+  // v0=10, d=20: v² = ((c+K·v0²)e^(−2Kd) − c)/K; t = [atan(v0 q) − atan(v q)]/√(cK)
+  const c = BOLA.rolagem;
+  const v0 = 10;
+  const d = 20;
+  const v = Math.sqrt(((c + K * v0 * v0) * Math.exp(-2 * K * d) - c) / K);
+  const q = Math.sqrt(K / c);
+  const esperado = (Math.atan(v0 * q) - Math.atan(v * q)) / Math.sqrt(c * K);
+  const t = tempoBola({ x: 0, y: 0 }, { x: d, y: 0 }, v0);
+  assert.ok(Math.abs(t - esperado) < 1e-9, `t=${t} esperado=${esperado}`);
+  // o arrasto atrasa a bola em relação à rolagem pura (t = 10 − √60)
+  assert.ok(t > 10 - Math.sqrt(60));
+});
+
+test('tempoBola: chute rasteiro de 30 m/s para em menos de 100 m, não 450 m', () => {
+  const parada = Math.log(1 + (K * 900) / BOLA.rolagem) / (2 * K);
+  assert.ok(parada < 100 && parada > 30, `parada=${parada}`);
+  const o = { x: 0, y: 0 };
+  assert.ok(Number.isFinite(tempoBola(o, { x: parada - 0.01, y: 0 }, 30)));
+  assert.equal(tempoBola(o, { x: parada + 0.01, y: 0 }, 30), Infinity);
+  assert.equal(tempoBola(o, { x: 450, y: 0 }, 30), Infinity);
 });
 
 test('tempoBola é Infinity além da distância de parada', () => {
-  const parada = (10 * 10) / (2 * BOLA.rolagem);
+  const parada = Math.log(1 + (K * 100) / BOLA.rolagem) / (2 * K);
   const o = { x: 0, y: 0 };
   assert.ok(Number.isFinite(tempoBola(o, { x: parada - 0.01, y: 0 }, 10)));
   assert.equal(tempoBola(o, { x: parada + 0.01, y: 0 }, 10), Infinity);
