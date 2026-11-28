@@ -219,7 +219,8 @@ test('simulacao: ao perder a posse a casa usa a foto de transicao por N s e depo
     const esquema = time === 'casa' ? casa : visitante;
     const alvos = alvosDoTime(esquema, time, fase, e.bola);
     for (const j of doTime(e, time)) {
-      if (j.id === e.bola.dono) continue;
+      // Dono da bola e quem vai na bola solta (B7, 'disputando') não seguem a foto da fase.
+      if (j.id === e.bola.dono || j.estado === 'disputando') continue;
       assert.deepEqual(j.alvo, alvos.get(j.num), `${j.id} (t=${e.t}) fora do alvo de ${fase}`);
       assert.equal(j.estado, estado, `${j.id} (t=${e.t})`);
     }

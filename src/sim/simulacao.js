@@ -1,10 +1,19 @@
 // @ts-check
 
 import { criarAleatorio } from '../nucleo/aleatorio.js';
-import { BOLA, CAMPO, TEMPO } from '../nucleo/campo.js';
+import { BOLA, CAMPO, JOGADOR, TEMPO } from '../nucleo/campo.js';
 import { paraMetros, validarEsquema } from '../nucleo/esquema.js';
 import { criarBola, passoBola } from './bola.js';
 import { criarJogador, passoJogadores } from './jogador.js';
+import {
+  ALTURA_DOMINIO,
+  INTERVALO_DESARME,
+  INTERVALO_TENTATIVA,
+  escolherPerseguidores,
+  pontoDeInterceptacao,
+  tentarDesarme,
+  tentarDominio,
+} from './ia/disputa.js';
 import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime } from './ia/posicionamento.js';
 import {
   PAUSA_GOL,
@@ -26,6 +35,15 @@ import {
  * `DURACAO_TRANSICAO` s depois de perder a bola e então defesa), ajustado por
  * largura, altura da linha e deslize em direção à bola. Marcação, pressão e o
  * jogo com a bola entram com B6 em diante.
+ *
+ * Domínio, disputa e desarme (B7, `ia/disputa.js`): com a bola solta só o
+ * jogador de linha mais próximo de cada time vai nela (`estado = "disputando"`,
+ * rumo ao ponto de interceptação, no modo sem frenagem do `passoJogador`, D12).
+ * Quem fica a menos de 0,8 m dela e abaixo de 2 m tenta dominar (chance pelo
+ * `controle`, pela velocidade relativa e pela altura); com portador, o adversário
+ * a menos de 1,2 m tenta o desarme (`desarme` contra `controle`), com intervalo
+ * entre tentativas. O desarme gera `desarme` e `recuperacao`; bola solta ou passe
+ * interceptado dominado pelo outro time gera `recuperacao`.
  *
  * @typedef {import('../nucleo/esquema.js').Esquema} Esquema
  * @typedef {import('../nucleo/esquema.js').JogadorEsquema} JogadorEsquema
@@ -116,6 +134,7 @@ import {
  * @property {EstadoBola} bola a bola de verdade (mutável)
  * @property {(id: string) => Corpo} corpo corpo físico do jogador (mutável)
  * @property {(id: string) => void} registrarToque `id` tocou na bola
+ * @property {(id: string) => void} dominar `id` passa a controlar a bola (domínio garantido; emite `recuperacao` se o time muda)
  * @property {(passe: PasseRegistrado) => boolean} registrarPasse registra o passe no toque; devolve true se o destinatário estava impedido (apita e dá tiro livre ao adversário)
  * @property {(chute: ChuteRegistrado) => void} registrarChute registra a finalização no toque
  */
@@ -162,6 +181,7 @@ const TIMES = ['casa', 'visitante'];
  * @property {Corpo} corpo
  * @property {{ x: number, y: number } | null} alvo
  * @property {string} estado
+ * @property {boolean} passagem true quando o alvo é de passagem, sem frenagem (D12: ir na bola)
  */
 
 /**
@@ -205,9 +225,8 @@ export function criarNucleoSimulacao(opcoes) {
     esquemas[time] = structuredClone(esquemas[time]);
   }
 
-  // Reservado para a IA e os toques (B5 em diante); com a IA provisória nada sorteia.
+  // Todo sorteio (domínio, desarme) passa por aqui: mesma seed, mesma partida.
   const aleatorio = criarAleatorio(seed);
-  void aleatorio;
 
   /** @type {Atleta[]} */
   const atletas = [];
@@ -224,6 +243,7 @@ export function criarNucleoSimulacao(opcoes) {
         corpo: criarJogador({ x: p.x, y: p.y, velMax: j.atributos.velMax, aceleracao: j.atributos.aceleracao }),
         alvo: null,
         estado: 'posicionando',
+        passagem: false,
       });
     }
   }
@@ -256,6 +276,10 @@ export function criarNucleoSimulacao(opcoes) {
   let chutePendente = null;
   /** Quem teve a bola por último e quando cada time a perdeu (fase de posicionamento). */
   const memoriaFases = criarMemoriaFases();
+  /** Instante (s) a partir do qual cada jogador pode tentar dominar de novo (depois de uma tentativa ou de um toque). */
+  const proximaTentativa = new Map();
+  /** Instante (s) a partir do qual cada jogador pode tentar outro desarme. */
+  const proximoDesarme = new Map();
   /** Posição da bola no fim do passo anterior: ponta inicial do segmento que cruza a linha. */
   const ultima = { x: bola.x, y: bola.y, z: bola.z };
 
@@ -370,6 +394,7 @@ export function criarNucleoSimulacao(opcoes) {
     cobrador.corpo.vy = 0;
     cobrador.alvo = { x: rep.x, y: rep.y };
     cobrador.estado = 'reposicao';
+    cobrador.passagem = false;
     dono = cobrador.id;
     ultimoToque = { id: cobrador.id, time: cobrador.time };
     semImpedimento = rep.fase === 'lateral' || rep.fase === 'escanteio' || rep.fase === 'tiro_meta';
@@ -428,10 +453,85 @@ export function criarNucleoSimulacao(opcoes) {
       chutePendente = null;
     }
     ultimoToque = { id: a.id, time: a.time };
+    // Quem dá o toque não tenta dominar (nem vai atrás) a própria bola logo em seguida.
+    proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
     semImpedimento = false;
     if (pausa && fase !== 'gol' && fase !== 'fim') {
       pausa = null;
       fase = 'jogo';
+    }
+  }
+
+  /**
+   * `a` passa a controlar a bola (muda `dono`). Se o time dele não era o do último
+   * toque (ou `recuperou` for true), o time recupera a posse: evento `recuperacao`.
+   * @param {Atleta} a
+   * @param {boolean} [recuperou] força a `recuperacao` (desarme)
+   */
+  function dominar(a, recuperou = false) {
+    const mudouTime = recuperou || (ultimoToque !== null && ultimoToque.time !== a.time);
+    tocar(a);
+    dono = a.id;
+    bola.z = BOLA.raio;
+    bola.vz = 0;
+    bola.quiques = 0;
+    bola.vzImpacto = 0;
+    if (mudouTime) emitir({ tipo: 'recuperacao', time: a.time, de: a.id, x: a.corpo.x, y: a.corpo.y });
+  }
+
+  /**
+   * `de` tira a bola de `portador`: evento `desarme`, depois `recuperacao`.
+   * @param {Atleta} de
+   * @param {Atleta} portador
+   */
+  function desarmar(de, portador) {
+    emitir({ tipo: 'desarme', time: de.time, de: de.id, para: portador.id, x: portador.corpo.x, y: portador.corpo.y });
+    const t = passos / TEMPO.fisicaHz;
+    // Quem perdeu a bola não a retoma nem desarma de volta na hora.
+    proximoDesarme.set(portador.id, t + INTERVALO_DESARME);
+    dominar(de, true);
+    proximaTentativa.set(portador.id, t + INTERVALO_TENTATIVA);
+  }
+
+  /**
+   * Bola solta ao alcance: quem está a menos do raio de controle (do mais perto
+   * ao mais longe) tenta dominar, no máximo uma vez a cada `INTERVALO_TENTATIVA`.
+   */
+  function tentarDominios() {
+    if (bola.z > ALTURA_DOMINIO) return;
+    const t = passos / TEMPO.fisicaHz;
+    const perto = atletas
+      .map((a) => ({ a, d: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y) }))
+      .filter((c) => c.d <= JOGADOR.raioControle && t >= (proximaTentativa.get(c.a.id) ?? 0))
+      .sort((p, q) => p.d - q.d);
+    for (const { a } of perto) {
+      proximaTentativa.set(a.id, t + INTERVALO_TENTATIVA);
+      const velocidadeRelativa = Math.hypot(bola.vx - a.corpo.vx, bola.vy - a.corpo.vy);
+      if (tentarDominio({ controle: a.esquema.atributos.controle, velocidadeRelativa, altura: bola.z }, aleatorio)) {
+        dominar(a);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Portador com adversário no raio de desarme: cada adversário (do mais perto ao
+   * mais longe) tenta o desarme, no máximo uma vez a cada `INTERVALO_DESARME`.
+   * @param {Atleta} portador
+   */
+  function tentarDesarmes(portador) {
+    const t = passos / TEMPO.fisicaHz;
+    const perto = atletas
+      .filter((a) => a.time !== portador.time)
+      .map((a) => ({ a, d: Math.hypot(a.corpo.x - portador.corpo.x, a.corpo.y - portador.corpo.y) }))
+      .filter((c) => c.d <= JOGADOR.raioDesarme && t >= (proximoDesarme.get(c.a.id) ?? 0))
+      .sort((p, q) => p.d - q.d);
+    for (const { a } of perto) {
+      proximoDesarme.set(a.id, t + INTERVALO_DESARME);
+      if (tentarDesarme(a.esquema.atributos.desarme, portador.esquema.atributos.controle, aleatorio)) {
+        desarmar(a, portador);
+        return;
+      }
     }
   }
 
@@ -496,11 +596,28 @@ export function criarNucleoSimulacao(opcoes) {
       casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola),
       visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola),
     };
+    // Bola solta em jogo: só o jogador de linha mais próximo de cada time vai nela.
+    const solta = dono === null && !pausa && fase === 'jogo';
+    const perseguidores = solta
+      ? escolherPerseguidores(
+          atletas
+            .filter((a) => !(ultimoToque && ultimoToque.id === a.id && (proximaTentativa.get(a.id) ?? 0) > t))
+            .map((a) => ({ id: a.id, time: a.time, funcao: a.funcao, x: a.corpo.x, y: a.corpo.y })),
+          bola,
+        )
+      : { casa: null, visitante: null };
     for (const a of atletas) {
+      a.passagem = false;
       if (pausa && pausa.cobrador === a) {
         // Quem repõe fica na bola até ela voltar a rolar.
         a.alvo = a.alvo ?? { x: bola.x, y: bola.y };
         a.estado = 'reposicao';
+        continue;
+      }
+      if (perseguidores[a.time] === a.id) {
+        a.alvo = pontoDeInterceptacao(a.corpo, bola);
+        a.estado = 'disputando';
+        a.passagem = true;
         continue;
       }
       const alvo = /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
@@ -544,12 +661,12 @@ export function criarNucleoSimulacao(opcoes) {
 
   function passo() {
     if (terminou()) return;
-    passoJogadores(corpos, atletas.map((a) => a.alvo), DT);
+    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem));
     const portador = dono !== null && !pausa ? atleta(dono) : null;
     if (pausa) {
       // Reposição ou gol: a bola espera parada no ponto.
     } else if (portador) {
-      // Bola dominada: acompanha o dono (o domínio de verdade entra com B7).
+      // Bola dominada: acompanha o dono.
       bola.x = portador.corpo.x;
       bola.y = portador.corpo.y;
       bola.z = BOLA.raio;
@@ -564,6 +681,10 @@ export function criarNucleoSimulacao(opcoes) {
     else if (pausa) {
       if (passos >= pausa.fim) encerrarPausa();
     } else verificarSaida();
+    if (!pausa && fase === 'jogo') {
+      if (dono === null) tentarDominios();
+      else tentarDesarmes(atleta(dono));
+    }
     ultima.x = bola.x;
     ultima.y = bola.y;
     ultima.z = bola.z;
@@ -601,6 +722,7 @@ export function criarNucleoSimulacao(opcoes) {
     bola,
     corpo: (id) => atleta(id).corpo,
     registrarToque,
+    dominar: (id) => dominar(atleta(id)),
     registrarPasse,
     registrarChute,
   };

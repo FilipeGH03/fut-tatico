@@ -68,7 +68,7 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
     for (const lado of ['casa', 'visitante']) {
       const opcoes = FASES.map((f) => alvosDoTime(esquemas[lado], lado, f, s.bola));
       for (const j of s.jogadores) {
-        if (j.time !== lado || j.estado === 'reposicao' || j.estado === 'com_bola') continue;
+        if (j.time !== lado || ['reposicao', 'com_bola', 'disputando'].includes(j.estado)) continue;
         // O alvo foi decidido com a bola de até 0,1 s atrás: tolera o deslize de 1 tick.
         const perto = opcoes.some((o) => Math.hypot(o.get(j.num).x - j.alvo.x, o.get(j.num).y - j.alvo.y) < 3);
         assert.ok(perto, `${j.id} t=${s.t} alvo ${j.alvo.x},${j.alvo.y} nao bate com nenhuma fase`);
@@ -83,6 +83,8 @@ test('simulacao: sem ninguem com a bola (ainda sem IA com bola) todos ficam em t
   const sim = criarSimulacao({ casa: criarEsquema('4-4-2'), visitante: criarEsquema('4-4-2'), seed: 1, duracao: 10 });
   sim.avancar(10);
   for (const s of sim.historico()) {
-    for (const j of s.jogadores) assert.ok(['transicao', 'reposicao', 'com_bola'].includes(j.estado), `${j.id} t=${s.t} ${j.estado}`);
+    // Depois do primeiro domínio (B7) alguém já teve a bola e as fases de ataque e defesa entram.
+    if (s.bola.dono !== null) break;
+    for (const j of s.jogadores) assert.ok(['transicao', 'reposicao', 'com_bola', 'disputando'].includes(j.estado), `${j.id} t=${s.t} ${j.estado}`);
   }
 });

@@ -231,6 +231,8 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento
     const s = e.jogadores.find((x) => x.id === `casa-${j.id}`);
     const p = paraMetros(j.posicoes.defesa, 'casa');
     assert.ok(Math.hypot(s.x - p.x, s.y - p.y) < 1e-9);
+    // Só o mais próximo da bola solta vai nela (B7): os demais seguem a transição.
+    if (s.estado === 'disputando') continue;
     assert.deepEqual(s.alvo, alvos.get(j.id));
     assert.equal(s.estado, 'transicao');
   }
@@ -249,6 +251,10 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
   sim.avancar(60);
   const e = sim.estado();
   for (const j of e.jogadores) {
+    // Quem tem a bola ou vai nela (B7) está fora da foto da fase; quem tem o alvo colado no portador é barrado pelo corpo dele.
+    if (j.estado === 'com_bola' || j.estado === 'disputando') continue;
+    const dono = e.jogadores.find((x) => x.id === e.bola.dono);
+    if (dono && Math.hypot(j.alvo.x - dono.x, j.alvo.y - dono.y) < 3) continue;
     assert.ok(Math.hypot(j.x - j.alvo.x, j.y - j.alvo.y) < 0.5, `${j.id} longe do alvo`);
     assert.ok(j.x >= 0 && j.x <= CAMPO.comprimento && j.y >= 0 && j.y <= CAMPO.largura);
   }
