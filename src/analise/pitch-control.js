@@ -12,7 +12,11 @@ import { tempoChegada } from '../nucleo/cinematica.js';
 /** Escala (s) da logística: P(casa) = 1 / (1 + exp(−(tVisitante − tCasa) / ESCALA)). */
 const ESCALA = 0.45;
 
-/** O snapshot (1.2) não traz atributos físicos; sem eles vale o padrão de `criarEsquema`. */
+/**
+ * O snapshot (1.2, D13) traz `velMax` e `aceleracao` de cada jogador e o pitch
+ * control usa esses valores individuais (D4). O padrão de `criarEsquema` só vale
+ * para estados montados à mão, sem os atributos.
+ */
 export const VEL_MAX_PADRAO = 8.5;
 export const ACELERACAO_PADRAO = 3.5;
 
@@ -23,8 +27,8 @@ export const ACELERACAO_PADRAO = 3.5;
  * @property {number} y m
  * @property {number} vx m/s
  * @property {number} vy m/s
- * @property {number} [velMax] m/s (opcional; padrão 8,5)
- * @property {number} [aceleracao] m/s² (opcional; padrão 3,5)
+ * @property {number} [velMax] m/s (vem no snapshot; ausente: padrão 8,5)
+ * @property {number} [aceleracao] m/s² (vem no snapshot; ausente: padrão 3,5)
  */
 
 /**

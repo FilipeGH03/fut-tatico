@@ -111,3 +111,24 @@ test('grade de 2 m calcula em menos de 15 ms na media de 50 execucoes', () => {
   }
   assert.ok(melhor < 15, `media de ${melhor.toFixed(2)} ms`);
 });
+
+test('D13: usa velMax e aceleracao individuais do snapshot real', () => {
+  const lento = criarEsquema('4-3-3');
+  for (const j of lento.jogadores) { j.atributos.velMax = 6; j.atributos.aceleracao = 2; }
+  const rapido = criarEsquema('4-3-3');
+  for (const j of rapido.jogadores) { j.atributos.velMax = 10; j.atributos.aceleracao = 5; }
+  const monta = (casa) => criarSimulacao({ casa, visitante: criarEsquema('4-4-2'), seed: 3 }).estado();
+  const eLento = monta(lento);
+  const eRapido = monta(rapido);
+  for (const j of eRapido.jogadores.filter((x) => x.time === 'casa')) {
+    assert.equal(j.velMax, 10);
+    assert.equal(j.aceleracao, 5);
+  }
+  const gLento = pitchControl(eLento);
+  const gRapido = pitchControl(eRapido);
+  const soma = (g) => g.casa.reduce((a, b) => a + b, 0);
+  assert.ok(soma(gRapido) > soma(gLento));
+  // Sem os atributos (estado à mão) vale o padrão: difere do snapshot com atributos extremos.
+  const semAtributos = { ...eRapido, jogadores: eRapido.jogadores.map(({ velMax, aceleracao, ...resto }) => resto) };
+  assert.notDeepEqual(Array.from(pitchControl(semAtributos).casa), Array.from(gRapido.casa));
+});
