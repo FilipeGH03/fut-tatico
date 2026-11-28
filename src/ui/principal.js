@@ -2,7 +2,10 @@
 
 import { criarVista } from './escala.js';
 import { desenharCampo } from './desenho-campo.js';
-import { desenharJogadores } from './desenho-jogadores.js';
+import { desenharJogadores, desenharZona } from './desenho-jogadores.js';
+import { criarPainel } from './painel-jogador.js';
+import { editarEsquema, zonaDoJogador } from './jogador-edicao.js';
+import { pressaoAlta442 } from '../nucleo/esquemas-prontos.js';
 import { FORMACOES } from '../nucleo/esquema.js';
 import {
   FASES,
@@ -126,16 +129,31 @@ export function iniciar() {
     if (canvas.height !== vista.alturaDispositivo) canvas.height = vista.alturaDispositivo;
     vistaAtual = vista;
     desenharCampo(ctx, vista, lerCores());
+    const zona = zonaDoJogador(editor.esquema, editor.fase, editor.selecionado);
+    if (zona) desenharZona(ctx, vista, zona, lerCoresZona());
     desenharJogadores(ctx, vista, jogadoresNaFase(editor.esquema, editor.fase), lerCoresJogadores(), {
       selecionado: editor.selecionado,
       arrastando: editor.arrasto !== null,
     });
   };
 
+  // Painel do jogador selecionado: toda edição vira um esquema novo no editor.
+  const formulario = porId('painel-form');
+  const aviso = porId('painel-vazio');
+  const painelJogador = criarPainel(formulario, {
+    aoEditar: (edicao) => aplicar(editarEsquema(editor, edicao)),
+    adversario: pressaoAlta442(),
+  });
+  const atualizarPainel = () => {
+    painelJogador.atualizar(editor);
+    aviso.hidden = editor.selecionado !== null;
+  };
+
   /** @param {EstadoEditor} novo */
   const aplicar = (novo) => {
     if (novo === editor) return;
     editor = novo;
+    atualizarPainel();
     redesenhar();
   };
 
@@ -201,6 +219,8 @@ export function iniciar() {
   };
   canvas.addEventListener('pointerup', terminarArrasto);
   canvas.addEventListener('pointercancel', terminarArrasto);
+
+  atualizarPainel();
 
   // Tema: escolha salva > preferência do sistema.
   const inicial = temaSalvo();

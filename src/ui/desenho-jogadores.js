@@ -21,6 +21,35 @@ import { RAIO_JOGADOR_METROS } from './editor.js';
  */
 
 /**
+ * @typedef {object} CoresZona
+ * @property {string} preenchimento
+ * @property {string} borda
+ */
+
+/**
+ * Desenha a zona de marcação: círculo de `raio` metros em volta de `centro`
+ * (metros), tracejado, por baixo dos jogadores.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Vista} vista
+ * @param {{ x: number, y: number, raio: number }} zona
+ * @param {CoresZona} cores
+ */
+export function desenharZona(ctx, vista, zona, cores) {
+  const c = paraPixels(vista, zona);
+  ctx.setTransform(vista.dpr, 0, 0, vista.dpr, 0, 0);
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, metrosParaPx(vista, zona.raio), 0, Math.PI * 2);
+  ctx.fillStyle = cores.preenchimento;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = cores.borda;
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/**
  * Raio do círculo em pixels CSS: o real, com um mínimo legível.
  * @param {Vista} vista
  * @returns {number}

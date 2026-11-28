@@ -22,6 +22,8 @@
   --jogador-texto: #ffffff;
   --jogador-borda: #ffffff;
   --jogador-selecao: #facc15;
+  --zona-preenchimento: rgba(250, 204, 21, 0.18);
+  --zona-borda: #facc15;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -47,6 +49,8 @@
     --jogador-texto: #0b1220;
     --jogador-borda: #e8efe8;
     --jogador-selecao: #fde047;
+    --zona-preenchimento: rgba(253, 224, 71, 0.16);
+    --zona-borda: #fde047;
   }
 }
 
@@ -72,6 +76,8 @@
   --jogador-texto: #0b1220;
   --jogador-borda: #e8efe8;
   --jogador-selecao: #fde047;
+  --zona-preenchimento: rgba(253, 224, 71, 0.16);
+  --zona-borda: #fde047;
 }
 
 *,
@@ -242,19 +248,59 @@ button.ativo {
   font-size: 1rem;
 }
 
-.painel-campos {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.4rem 0.8rem;
-  margin: 0.9rem 0 0;
+.painel fieldset {
+  margin: 0.6rem 0 0;
+  padding: 0.4rem 0.6rem 0.6rem;
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  min-width: 0;
 }
 
-.painel-campos dt {
+.painel legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+
+.pj-linha {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.1rem 0.5rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+
+.pj-linha[hidden] {
+  display: none;
+}
+
+.pj-linha label {
+  color: var(--texto-suave);
+  grid-column: 1 / -1;
+}
+
+.pj-linha select,
+.pj-linha input[type="range"] {
+  min-width: 0;
+  width: 100%;
+}
+
+.pj-linha select {
+  grid-column: 1 / -1;
+}
+
+.pj-valor {
+  min-width: 3.6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pj-nota {
+  margin: 0.4rem 0 0;
   color: var(--texto-suave);
 }
 
-.painel-campos dd {
-  margin: 0;
+.painel .segmentos {
+  margin-top: 0.2rem;
 }
 
 .gaveta-alca {
