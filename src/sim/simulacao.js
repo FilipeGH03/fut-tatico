@@ -3,8 +3,9 @@
 import { criarAleatorio } from '../nucleo/aleatorio.js';
 import { BOLA, CAMPO, JOGADOR, TEMPO } from '../nucleo/campo.js';
 import { paraMetros, validarEsquema } from '../nucleo/esquema.js';
+import { limitar } from '../nucleo/util.js';
 import { criarBola, passoBola } from './bola.js';
-import { criarJogador, passoJogadores } from './jogador.js';
+import { criarJogador, limitarAoCampoComMargem, passoJogadores } from './jogador.js';
 import {
   ALTURA_DOMINIO,
   INTERVALO_DESARME,
@@ -624,6 +625,10 @@ export function criarNucleoSimulacao(opcoes) {
       a.alvo = { x: alvo.x, y: alvo.y };
       a.estado = a.id === dono ? 'com_bola' : fases[a.time] === 'transicao' ? 'transicao' : 'posicionando';
     }
+    // D15: o alvo de todo jogador fica no campo com a margem (inclusive o de passagem, sem frenagem).
+    for (const a of atletas) {
+      if (a.alvo) a.alvo = limitarAoCampoComMargem(a.alvo);
+    }
   }
 
   /** @returns {Snapshot} */
@@ -727,15 +732,6 @@ export function criarNucleoSimulacao(opcoes) {
     registrarChute,
   };
   return { sim, interno };
-}
-
-/**
- * @param {number} v
- * @param {number} min
- * @param {number} max
- */
-function limitar(v, min, max) {
-  return Math.min(max, Math.max(min, v));
 }
 
 /**

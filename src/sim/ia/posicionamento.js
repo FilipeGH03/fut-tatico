@@ -2,6 +2,7 @@
 
 import { CAMPO } from '../../nucleo/campo.js';
 import { deMetros, paraMetros } from '../../nucleo/esquema.js';
+import { limitar } from '../../nucleo/util.js';
 
 /**
  * IA de posicionamento por fase (B5). Funções puras: quem guarda o estado é a
@@ -166,13 +167,4 @@ export function alvosDoTime(esquema, time, fase, bola) {
     alvos.set(j.id, { x: limitar(m.x, 0, CAMPO.comprimento), y: limitar(m.y, 0, CAMPO.largura) });
   }
   return alvos;
-}
-
-/**
- * @param {number} v
- * @param {number} min
- * @param {number} max
- */
-function limitar(v, min, max) {
-  return Math.min(max, Math.max(min, v));
 }

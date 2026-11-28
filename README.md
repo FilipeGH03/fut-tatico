@@ -22,7 +22,7 @@ Um arquivo só: `node --test test/nucleo/aleatorio.test.js`.
 
 ## Estrutura
 
-- `src/nucleo/`: gerador com seed, constantes do campo e da física, esquema tático, cinemática (sem DOM).
+- `src/nucleo/`: gerador com seed, constantes do campo e da física, esquema tático, cinemática, utilitários numéricos (`util.js`: `limitar`, `limitar01`) (sem DOM).
 - `src/sim/`: simulação (bola, jogadores, regras, IA).
 - `src/analise/`: análises sobre a simulação.
 - `src/ui/`: interface (Canvas 2D).

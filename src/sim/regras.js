@@ -1,6 +1,7 @@
 // @ts-check
 
 import { CAMPO } from '../nucleo/campo.js';
+import { limitar } from '../nucleo/util.js';
 
 /**
  * Regras do jogo (B4): saída de bola, gol, lateral, escanteio, tiro de meta e
@@ -200,13 +201,4 @@ export function estaImpedido(time, bola, recebedor, adversarios) {
   const a = adversarios.map((j) => xAtaque(time, j.x)).sort((p, q) => q - p);
   // a[0] é o último adversário (o mais perto da própria linha de fundo); a[1], o penúltimo.
   return r > a[1];
-}
-
-/**
- * @param {number} v
- * @param {number} min
- * @param {number} max
- */
-function limitar(v, min, max) {
-  return Math.min(max, Math.max(min, v));
 }

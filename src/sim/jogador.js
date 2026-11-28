@@ -1,6 +1,7 @@
 // @ts-check
 
-import { JOGADOR, TEMPO } from '../nucleo/campo.js';
+import { CAMPO, JOGADOR, TEMPO } from '../nucleo/campo.js';
+import { limitar } from '../nucleo/util.js';
 
 /**
  * Física dos jogadores: steering de chegada com aceleração e velocidade
@@ -30,6 +31,9 @@ export const FRACAO_FREIO = 0.5;
 /** Alcance (m) em que um jogador começa a desviar de outro. */
 export const ALCANCE_DESVIO = 2.5;
 
+/** D15: margem (m) além das linhas em que corpo e alvo de um jogador ficam (`JOGADOR.margemCampo`). */
+export const MARGEM_CAMPO = JOGADOR.margemCampo;
+
 /** Folga (m) acima de `DIST_MIN` deixada pela correção de colisão (evita erro de ponto flutuante). */
 const FOLGA = 1e-6;
 
@@ -46,6 +50,44 @@ export function criarJogador(inicial) {
     velMax: inicial.velMax,
     aceleracao: inicial.aceleracao,
   };
+}
+
+/**
+ * D15: limita um ponto ao campo com a margem de {@link MARGEM_CAMPO} m. Devolve um ponto novo.
+ *
+ * @param {{x:number, y:number}} p
+ * @returns {{x:number, y:number}}
+ */
+export function limitarAoCampoComMargem(p) {
+  return {
+    x: limitar(p.x, -MARGEM_CAMPO, CAMPO.comprimento + MARGEM_CAMPO),
+    y: limitar(p.y, -MARGEM_CAMPO, CAMPO.largura + MARGEM_CAMPO),
+  };
+}
+
+/**
+ * D15: mantém o corpo dentro do campo com a margem (muda `j` no lugar). Quem
+ * encosta no limite perde a componente da velocidade que o levaria para fora.
+ *
+ * @param {Pick<Corpo, 'x'|'y'|'vx'|'vy'>} j
+ */
+export function manterNoCampo(j) {
+  const xMax = CAMPO.comprimento + MARGEM_CAMPO;
+  const yMax = CAMPO.largura + MARGEM_CAMPO;
+  if (j.x < -MARGEM_CAMPO) {
+    j.x = -MARGEM_CAMPO;
+    if (j.vx < 0) j.vx = 0;
+  } else if (j.x > xMax) {
+    j.x = xMax;
+    if (j.vx > 0) j.vx = 0;
+  }
+  if (j.y < -MARGEM_CAMPO) {
+    j.y = -MARGEM_CAMPO;
+    if (j.vy < 0) j.vy = 0;
+  } else if (j.y > yMax) {
+    j.y = yMax;
+    if (j.vy > 0) j.vy = 0;
+  }
 }
 
 /**
@@ -72,14 +114,16 @@ export function velocidade(j) {
  * atributo. Sem alvo, ele freia até parar.
  *
  * @param {Corpo} j
- * @param {{x:number, y:number}|null} alvo
+ * @param {{x:number, y:number}|null} alvoPedido limitado ao campo + margem (D15) antes de usar
  * @param {object} [opcoes]
  * @param {number} [opcoes.velMax] teto de velocidade desta chamada (ex.: trote), nunca acima de `j.velMax`
  * @param {ReadonlyArray<Pick<Corpo, 'x'|'y'|'vx'|'vy'>>} [opcoes.vizinhos] outros jogadores a evitar
  * @param {number} [opcoes.dt] s
  * @param {boolean} [opcoes.passagem] D12: sem frenagem, passa direto pelo alvo (padrão: chega e para)
  */
-export function passoJogador(j, alvo, opcoes = {}) {
+export function passoJogador(j, alvoPedido, opcoes = {}) {
+  // D15: o alvo nunca fica além da margem do campo, mesmo na passagem sem frenagem.
+  const alvo = alvoPedido ? limitarAoCampoComMargem(alvoPedido) : null;
   const dt = opcoes.dt ?? DT;
   const teto = Math.min(opcoes.velMax ?? j.velMax, j.velMax);
   const a = j.aceleracao;
@@ -135,6 +179,7 @@ export function passoJogador(j, alvo, opcoes = {}) {
 
   j.x += j.vx * dt;
   j.y += j.vy * dt;
+  manterNoCampo(j);
 }
 
 /**
@@ -239,4 +284,6 @@ export function passoJogadores(jogadores, alvos, dt = DT, passagem = []) {
     passoJogador(jogadores[i], alvos[i] ?? null, { vizinhos: jogadores, dt, passagem: passagem[i] === true });
   }
   resolverColisoes(jogadores);
+  // D15: a separação de colisão também não empurra ninguém para além da margem.
+  for (const j of jogadores) manterNoCampo(j);
 }

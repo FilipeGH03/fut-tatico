@@ -1,6 +1,7 @@
 // @ts-check
 
 import { CAMPO } from './campo.js';
+import { limitar01 } from './util.js';
 
 /**
  * Esquema tático (contrato 1.1). Coordenadas normalizadas 0-1 sempre atacando
@@ -171,11 +172,6 @@ const NOMES_FUNCAO = Object.freeze({
   ponta: 'Ponta',
   atacante: 'Atacante',
 });
-
-/** @param {number} v */
-function limitar01(v) {
-  return Math.min(1, Math.max(0, v));
-}
 
 /** @param {number} v */
 function arredondar(v) {

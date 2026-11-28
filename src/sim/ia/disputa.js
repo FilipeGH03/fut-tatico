@@ -1,7 +1,9 @@
 // @ts-check
 
 import { tempoChegada } from '../../nucleo/cinematica.js';
+import { limitar } from '../../nucleo/util.js';
 import { passoBola } from '../bola.js';
+import { limitarAoCampoComMargem } from '../jogador.js';
 
 /**
  * Domínio, disputa e desarme (B7). Funções puras: quem guarda o estado (dono da
@@ -63,15 +65,6 @@ export const PASSO_INTERCEPTACAO = 0.1;
 
 /** Passos de física de 1/60 s em cada passo da previsão (0,1 s). */
 const SUBPASSOS_PREVISAO = 6;
-
-/**
- * @param {number} v
- * @param {number} min
- * @param {number} max
- */
-function limitar(v, min, max) {
-  return Math.min(max, Math.max(min, v));
-}
 
 /**
  * Chance (0–1) de dominar a bola numa tentativa.
@@ -167,7 +160,8 @@ export function escolherPerseguidores(candidatos, bola) {
  * física de `passoBola`) em passos de 0,1 s e devolve a primeira posição, com a
  * bola abaixo de {@link ALTURA_DOMINIO}, que ele alcança (sem reação) a tempo.
  * Se não alcança em {@link HORIZONTE_INTERCEPTACAO} s, devolve onde a bola estará
- * ao fim do horizonte (ela já parou, em geral).
+ * ao fim do horizonte (ela já parou, em geral). O ponto fica no campo com a
+ * margem de 3 m (D15), mesmo que a bola tenha saído.
  *
  * @param {{x:number, y:number, vx:number, vy:number, velMax:number, aceleracao:number}} jogador
  * @param {import('../bola.js').EstadoBola} bola não é alterada
@@ -180,7 +174,7 @@ export function pontoDeInterceptacao(jogador, bola) {
     for (let k = 0; k < SUBPASSOS_PREVISAO; k++) passoBola(sombra);
     if (sombra.z > ALTURA_DOMINIO) continue;
     const t = i * PASSO_INTERCEPTACAO;
-    if (tempoChegada(jogador, sombra, 0) <= t) return { x: sombra.x, y: sombra.y };
+    if (tempoChegada(jogador, sombra, 0) <= t) return limitarAoCampoComMargem(sombra);
   }
-  return { x: sombra.x, y: sombra.y };
+  return limitarAoCampoComMargem(sombra);
 }

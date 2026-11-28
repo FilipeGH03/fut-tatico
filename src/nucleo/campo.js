@@ -48,4 +48,6 @@ export const JOGADOR = Object.freeze({
   raioControle: 0.8,
   raioDesarme: 1.2,
   raioCorpo: 0.4,
+  /** D15: corpo e alvo de todo jogador ficam dentro do campo com esta margem (m) além das linhas. */
+  margemCampo: 3,
 });

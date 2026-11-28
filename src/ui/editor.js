@@ -1,6 +1,7 @@
 // @ts-check
 
 import { criarEsquema, paraMetros, deMetros } from '../nucleo/esquema.js';
+import { limitar01 } from '../nucleo/util.js';
 import { paraPixels, dePixels } from './escala.js';
 
 /**
@@ -55,14 +56,6 @@ export const RAIO_TOQUE_MIN_PX = 16;
 /** @param {unknown} fase @returns {fase is Fase} */
 export function ehFase(fase) {
   return typeof fase === 'string' && /** @type {readonly string[]} */ (FASES).includes(fase);
-}
-
-/**
- * @param {number} v
- * @returns {number}
- */
-function limitar01(v) {
-  return Math.min(1, Math.max(0, v));
 }
 
 /**
