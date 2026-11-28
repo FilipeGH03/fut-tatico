@@ -82,6 +82,15 @@ function lerCoresJogadores() {
   };
 }
 
+/**
+ * @returns {import('./desenho-jogadores.js').CoresZona}
+ */
+function lerCoresZona() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (/** @type {string} */ nome) => css.getPropertyValue(nome).trim();
+  return { preenchimento: v('--zona-preenchimento'), borda: v('--zona-borda') };
+}
+
 /** @returns {'claro' | 'escuro' | null} */
 function temaSalvo() {
   try {
