@@ -1,10 +1,19 @@
 // @ts-check
 
 import { criarAleatorio } from '../nucleo/aleatorio.js';
-import { TEMPO } from '../nucleo/campo.js';
+import { BOLA, CAMPO, TEMPO } from '../nucleo/campo.js';
 import { paraMetros, validarEsquema } from '../nucleo/esquema.js';
 import { criarBola, passoBola } from './bola.js';
 import { criarJogador, passoJogadores } from './jogador.js';
+import {
+  PAUSA_GOL,
+  PAUSA_REPOSICAO,
+  decidirReposicao,
+  detectarSaida,
+  estaImpedido,
+  oposto,
+  saidaDoGol,
+} from './regras.js';
 
 /**
  * Loop e API do simulador (contratos 1.2 e 1.4). Sem DOM, sem relógio: o tempo
@@ -19,6 +28,14 @@ import { criarJogador, passoJogadores } from './jogador.js';
  * @typedef {import('../nucleo/esquema.js').JogadorEsquema} JogadorEsquema
  * @typedef {import('../nucleo/esquema.js').Lado} Lado
  * @typedef {import('./jogador.js').Corpo} Corpo
+ * @typedef {import('./bola.js').EstadoBola} EstadoBola
+ * @typedef {import('./regras.js').Reposicao} Reposicao
+ *
+ * Regras (B4): a cada passo a simulação vigia a bola (`regras.js`). Saída pela
+ * lateral, pela linha de fundo ou gol viram reposição automática: a bola fica
+ * parada no ponto por `PAUSA_REPOSICAO` s (`PAUSA_GOL` s no gol, depois a saída
+ * de bola) com o jogador mais próximo do time que repõe na bola
+ * (`estado = "reposicao"`, `bola.dono` dele); depois a fase volta a `jogo`.
  *
  * @typedef {object} OpcoesSimulacao
  * @property {Esquema} casa
@@ -77,6 +94,27 @@ import { criarJogador, passoJogadores } from './jogador.js';
  * @property {() => Evento[]} eventos cópia dos eventos (contrato 1.3)
  * @property {() => ReadonlyArray<Readonly<Snapshot>>} historico snapshots a 10 Hz mais o final (fase fim), congelados (somente leitura)
  * @property {() => boolean} terminou
+ *
+ * @typedef {object} PasseRegistrado
+ * @property {string} de id do passador (`"casa-8"`)
+ * @property {string} para id do destinatário pretendido
+ * @property {number} xDest mira, metros
+ * @property {number} yDest mira, metros
+ *
+ * @typedef {object} ChuteRegistrado
+ * @property {string} de id de quem chuta
+ * @property {number} xDest mira, metros
+ * @property {number} yDest mira, metros
+ *
+ * @typedef {object} Interno
+ * Ganchos da simulação para a IA (B7 em diante) e para os testes; não fazem parte
+ * do contrato 1.4. Quem dá um toque na bola registra aqui, para as regras saberem
+ * quem tocou por último (lateral, escanteio) e resolverem os eventos de passe e chute.
+ * @property {EstadoBola} bola a bola de verdade (mutável)
+ * @property {(id: string) => Corpo} corpo corpo físico do jogador (mutável)
+ * @property {(id: string) => void} registrarToque `id` tocou na bola
+ * @property {(passe: PasseRegistrado) => boolean} registrarPasse registra o passe no toque; devolve true se o destinatário estava impedido (apita e dá tiro livre ao adversário)
+ * @property {(chute: ChuteRegistrado) => void} registrarChute registra a finalização no toque
  */
 
 /** Passo de física (s). */
@@ -93,6 +131,10 @@ const PASSOS_POR_HIST = Math.round(TEMPO.fisicaHz / HIST_HZ);
 
 /** Posição da bola na saída de bola (metros): centro do campo. */
 const CENTRO = Object.freeze({ x: 52.5, y: 34 });
+
+/** Passos de física por pausa de reposição / de gol. */
+const PASSOS_PAUSA_REPOSICAO = Math.round(PAUSA_REPOSICAO * TEMPO.fisicaHz);
+const PASSOS_PAUSA_GOL = Math.round(PAUSA_GOL * TEMPO.fisicaHz);
 
 /**
  * Cenários conhecidos pela simulação. A montagem dos demais (contrato 1.5)
@@ -126,6 +168,17 @@ const TIMES = ['casa', 'visitante'];
  * @returns {Simulacao}
  */
 export function criarSimulacao(opcoes) {
+  return criarNucleoSimulacao(opcoes).sim;
+}
+
+/**
+ * Cria a simulação junto com os ganchos internos (`Interno`). Não é contrato:
+ * serve à IA que dá toques na bola e aos testes das regras.
+ *
+ * @param {OpcoesSimulacao} opcoes
+ * @returns {{ sim: Simulacao, interno: Interno }}
+ */
+export function criarNucleoSimulacao(opcoes) {
   const o = opcoes ?? /** @type {OpcoesSimulacao} */ ({});
   const cenario = o.cenario ?? 'partida';
   const def = Object.prototype.hasOwnProperty.call(CENARIOS, cenario) ? CENARIOS[cenario] : null;
@@ -185,6 +238,22 @@ export function criarSimulacao(opcoes) {
 
   let passos = 0;
 
+  /** @type {{ id: string, time: Time } | null} quem tocou na bola por último */
+  let ultimoToque = null;
+  /**
+   * Pausa de reposição em andamento (a bola fica parada no ponto até `fim`).
+   * @type {{ fim: number, cobrador: Atleta | null, proxima: Reposicao | null } | null}
+   */
+  let pausa = null;
+  /** true enquanto o próximo toque é o primeiro depois de lateral, escanteio ou tiro de meta (sem impedimento). */
+  let semImpedimento = false;
+  /** @type {Evento | null} passe ainda rolando (resultado null) */
+  let passePendente = null;
+  /** @type {Evento | null} chute ainda rolando (resultado null) */
+  let chutePendente = null;
+  /** Posição da bola no fim do passo anterior: ponta inicial do segmento que cruza a linha. */
+  const ultima = { x: bola.x, y: bola.y, z: bola.z };
+
   /** @returns {Time | null} */
   function posse() {
     if (dono === null) return null;
@@ -192,10 +261,236 @@ export function criarSimulacao(opcoes) {
     return a ? a.time : null;
   }
 
+  /** @param {string} id */
+  function atleta(id) {
+    const a = atletas.find((x) => x.id === id);
+    if (!a) throw new Error(`Jogador desconhecido: ${String(id)}.`);
+    return a;
+  }
+
+  /** @param {Partial<Evento> & { tipo: string }} e */
+  function emitir(e) {
+    eventos.push({
+      t: passos / TEMPO.fisicaHz,
+      tipo: e.tipo,
+      time: null,
+      de: null,
+      para: null,
+      x: null,
+      y: null,
+      xDest: null,
+      yDest: null,
+      resultado: null,
+      ...e,
+    });
+  }
+
+  /**
+   * Time do jogador mais perto do ponto (empate: a casa).
+   * @param {number} x
+   * @param {number} y
+   * @returns {Time}
+   */
+  function timeMaisProximo(x, y) {
+    /** @type {Time} */
+    let melhor = 'casa';
+    let dMin = Infinity;
+    for (const a of atletas) {
+      const d = Math.hypot(a.corpo.x - x, a.corpo.y - y);
+      if (d < dMin) {
+        dMin = d;
+        melhor = a.time;
+      }
+    }
+    return melhor;
+  }
+
+  /**
+   * Quem repõe: o goleiro no tiro de meta, senão o jogador de linha mais perto do ponto.
+   * @param {Reposicao} rep
+   * @returns {Atleta}
+   */
+  function escolherCobrador(rep) {
+    const doTime = atletas.filter((a) => a.time === rep.time);
+    const candidatos = doTime.filter((a) => (rep.fase === 'tiro_meta') === (a.funcao === 'goleiro'));
+    let melhor = candidatos[0];
+    let dMin = Infinity;
+    for (const a of candidatos) {
+      const d = Math.hypot(a.corpo.x - rep.x, a.corpo.y - rep.y);
+      if (d < dMin) {
+        dMin = d;
+        melhor = a;
+      }
+    }
+    return melhor;
+  }
+
+  /**
+   * Para a bola no ponto e a deixa no chão.
+   * @param {number} x
+   * @param {number} y
+   */
+  function pousarBola(x, y) {
+    bola.x = x;
+    bola.y = y;
+    bola.z = BOLA.raio;
+    bola.vx = 0;
+    bola.vy = 0;
+    bola.vz = 0;
+    bola.quiques = 0;
+    bola.vzImpacto = 0;
+    ultima.x = x;
+    ultima.y = y;
+    ultima.z = BOLA.raio;
+  }
+
+  /**
+   * Começa uma reposição: gol (a bola fica na rede e depois vem a saída), lateral,
+   * escanteio, tiro de meta, tiro livre ou saída de bola.
+   * @param {Reposicao} rep
+   */
+  function iniciarReposicao(rep) {
+    fase = rep.fase;
+    pousarBola(rep.x, rep.y);
+    if (rep.fase === 'gol') {
+      dono = null;
+      semImpedimento = false;
+      pausa = { fim: passos + PASSOS_PAUSA_GOL, cobrador: null, proxima: saidaDoGol(rep.time) };
+      return;
+    }
+    const cobrador = escolherCobrador(rep);
+    cobrador.corpo.x = rep.x;
+    cobrador.corpo.y = rep.y;
+    cobrador.corpo.vx = 0;
+    cobrador.corpo.vy = 0;
+    cobrador.alvo = { x: rep.x, y: rep.y };
+    cobrador.estado = 'reposicao';
+    dono = cobrador.id;
+    ultimoToque = { id: cobrador.id, time: cobrador.time };
+    semImpedimento = rep.fase === 'lateral' || rep.fase === 'escanteio' || rep.fase === 'tiro_meta';
+    if (rep.fase !== 'saida') {
+      emitir({ tipo: rep.fase, time: rep.time, de: cobrador.id, x: rep.x, y: rep.y });
+    }
+    pausa = { fim: passos + PASSOS_PAUSA_REPOSICAO, cobrador, proxima: null };
+  }
+
+  /** Fim da pausa: começa a próxima reposição (saída depois do gol) ou volta ao jogo. */
+  function encerrarPausa() {
+    const p = pausa;
+    pausa = null;
+    if (p && p.proxima) iniciarReposicao(p.proxima);
+    else fase = 'jogo';
+  }
+
+  /**
+   * Fecha os eventos de passe e chute que ainda rolavam quando a bola saiu.
+   * @param {boolean} gol
+   */
+  function resolverPendentesNaSaida(gol) {
+    if (passePendente) passePendente.resultado = 'errado';
+    if (chutePendente) chutePendente.resultado = gol ? 'gol' : 'fora';
+    passePendente = null;
+    chutePendente = null;
+  }
+
+  /** Vigia a bola: saída pela lateral ou pela linha de fundo, ou gol. */
+  function verificarSaida() {
+    const saida = detectarSaida(ultima, bola);
+    if (!saida) return;
+    const gol = saida.tipo === 'gol';
+    resolverPendentesNaSaida(gol);
+    const rep = decidirReposicao(saida, ultimoToque ? ultimoToque.time : null, timeMaisProximo(saida.x, saida.y));
+    if (gol) {
+      placar[rep.time] += 1;
+      const autor = ultimoToque && ultimoToque.time === rep.time ? ultimoToque.id : null;
+      emitir({ tipo: 'gol', time: rep.time, de: autor, x: saida.x, y: saida.y });
+    }
+    iniciarReposicao(rep);
+  }
+
+  /**
+   * Registra um toque na bola: guarda o último toque, fecha o passe ou o chute
+   * que rolava e, se havia pausa de reposição, devolve a bola ao jogo.
+   * @param {Atleta} a
+   */
+  function tocar(a) {
+    if (passePendente && passePendente.de !== a.id) {
+      passePendente.resultado = a.time === passePendente.time ? 'certo' : 'interceptado';
+      passePendente = null;
+    }
+    if (chutePendente && chutePendente.time !== a.time) {
+      chutePendente.resultado = a.funcao === 'goleiro' ? 'defesa' : 'bloqueado';
+      chutePendente = null;
+    }
+    ultimoToque = { id: a.id, time: a.time };
+    semImpedimento = false;
+    if (pausa && fase !== 'gol' && fase !== 'fim') {
+      pausa = null;
+      fase = 'jogo';
+    }
+  }
+
+  /** @param {string} id */
+  function registrarToque(id) {
+    tocar(atleta(id));
+  }
+
+  /**
+   * @param {PasseRegistrado} p
+   * @returns {boolean}
+   */
+  function registrarPasse(p) {
+    const passador = atleta(p.de);
+    const receptor = atleta(p.para);
+    const isento = semImpedimento;
+    const adversarios = atletas.filter((a) => a.time !== passador.time).map((a) => a.corpo);
+    const impedido = !isento && estaImpedido(passador.time, bola, receptor.corpo, adversarios);
+    tocar(passador);
+    dono = null;
+    emitir({
+      tipo: 'passe',
+      time: passador.time,
+      de: passador.id,
+      para: receptor.id,
+      x: bola.x,
+      y: bola.y,
+      xDest: p.xDest,
+      yDest: p.yDest,
+      resultado: impedido ? 'impedimento' : null,
+    });
+    if (impedido) {
+      // Apito: a bola para onde o impedido estava e o adversário cobra o tiro livre.
+      iniciarReposicao({
+        fase: 'tiro_livre',
+        time: oposto(passador.time),
+        x: limitar(receptor.corpo.x, 0, CAMPO.comprimento),
+        y: limitar(receptor.corpo.y, 0, CAMPO.largura),
+      });
+    } else {
+      passePendente = eventos[eventos.length - 1];
+    }
+    return impedido;
+  }
+
+  /** @param {ChuteRegistrado} c */
+  function registrarChute(c) {
+    const a = atleta(c.de);
+    tocar(a);
+    dono = null;
+    emitir({ tipo: 'chute', time: a.time, de: a.id, x: bola.x, y: bola.y, xDest: c.xDest, yDest: c.yDest });
+    chutePendente = eventos[eventos.length - 1];
+  }
+
   /** IA provisória: cada jogador vai para a foto da fase. */
   function decidirAlvos() {
     const p = posse();
     for (const a of atletas) {
+      if (pausa && pausa.cobrador === a) {
+        // Quem repõe fica na bola até ela voltar a rolar.
+        a.alvo = a.alvo ?? { x: bola.x, y: bola.y };
+        a.estado = 'reposicao';
+        continue;
+      }
       /** @type {'ataque' | 'defesa' | 'transicao'} */
       const foto = p === null ? 'transicao' : p === a.time ? 'ataque' : 'defesa';
       const m = paraMetros(a.esquema.posicoes[foto], a.time);
@@ -240,9 +535,28 @@ export function criarSimulacao(opcoes) {
   function passo() {
     if (terminou()) return;
     passoJogadores(corpos, atletas.map((a) => a.alvo), DT);
-    passoBola(bola, DT);
+    const portador = dono !== null && !pausa ? atleta(dono) : null;
+    if (pausa) {
+      // Reposição ou gol: a bola espera parada no ponto.
+    } else if (portador) {
+      // Bola dominada: acompanha o dono (o domínio de verdade entra com B7).
+      bola.x = portador.corpo.x;
+      bola.y = portador.corpo.y;
+      bola.z = BOLA.raio;
+      bola.vx = portador.corpo.vx;
+      bola.vy = portador.corpo.vy;
+      bola.vz = 0;
+    } else {
+      passoBola(bola, DT);
+    }
     passos += 1;
     if (terminou()) fase = 'fim';
+    else if (pausa) {
+      if (passos >= pausa.fim) encerrarPausa();
+    } else verificarSaida();
+    ultima.x = bola.x;
+    ultima.y = bola.y;
+    ultima.z = bola.z;
     if (passos % PASSOS_POR_IA === 0) decidirAlvos();
     // O snapshot final (fase fim) entra sempre, mesmo fora da grade de 0,1 s (D13);
     // na grade ele já é o snapshot regular, sem duplicar.
@@ -261,7 +575,8 @@ export function criarSimulacao(opcoes) {
   decidirAlvos();
   registrarHistorico();
 
-  return {
+  /** @type {Simulacao} */
+  const sim = {
     passo,
     avancar,
     estado: montarSnapshot,
@@ -269,6 +584,24 @@ export function criarSimulacao(opcoes) {
     historico: () => Object.freeze(historico.slice()),
     terminou,
   };
+  /** @type {Interno} */
+  const interno = {
+    bola,
+    corpo: (id) => atleta(id).corpo,
+    registrarToque,
+    registrarPasse,
+    registrarChute,
+  };
+  return { sim, interno };
+}
+
+/**
+ * @param {number} v
+ * @param {number} min
+ * @param {number} max
+ */
+function limitar(v, min, max) {
+  return Math.min(max, Math.max(min, v));
 }
 
 /**
