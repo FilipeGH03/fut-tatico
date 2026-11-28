@@ -78,7 +78,7 @@ export function jogadorPorId(esquema, id) {
  * @param {(j: JogadorEsquema) => JogadorEsquema} mudar
  * @returns {Esquema}
  */
-function editarJogador(esquema, id, mudar) {
+export function editarJogador(esquema, id, mudar) {
   if (!jogadorPorId(esquema, id)) throw new Error(`Jogador ${String(id)} não existe no esquema.`);
   return { ...esquema, jogadores: esquema.jogadores.map((j) => (j.id === id ? mudar(j) : j)) };
 }

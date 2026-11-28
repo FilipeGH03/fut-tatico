@@ -24,6 +24,9 @@
   --jogador-selecao: #facc15;
   --zona-preenchimento: rgba(250, 204, 21, 0.18);
   --zona-borda: #facc15;
+  --seta-cor: #ffffff;
+  --seta-selecao: #facc15;
+  --seta-fantasma: rgba(255, 255, 255, 0.7);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -51,6 +54,9 @@
     --jogador-selecao: #fde047;
     --zona-preenchimento: rgba(253, 224, 71, 0.16);
     --zona-borda: #fde047;
+    --seta-cor: #ffffff;
+    --seta-selecao: #fde047;
+    --seta-fantasma: rgba(255, 255, 255, 0.7);
   }
 }
 
@@ -78,6 +84,9 @@
   --jogador-selecao: #fde047;
   --zona-preenchimento: rgba(253, 224, 71, 0.16);
   --zona-borda: #fde047;
+  --seta-cor: #ffffff;
+  --seta-selecao: #fde047;
+  --seta-fantasma: rgba(255, 255, 255, 0.7);
 }
 
 *,
@@ -231,6 +240,16 @@ button.ativo {
 
 .campo-area canvas.arrastando {
   cursor: grabbing;
+}
+
+/* Modo setas de passe: arrastar de um jogador a outro, clicar na seta alterna o peso. */
+.campo-area canvas.modo-passes {
+  cursor: crosshair;
+}
+
+.campo-area canvas.modo-passes.sobre-jogador,
+.campo-area canvas.modo-passes.sobre-seta {
+  cursor: pointer;
 }
 
 .painel {
