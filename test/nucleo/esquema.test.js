@@ -212,3 +212,39 @@ test('validar aceita nome de 60 caracteres após trim e recusa 61 (D17)', () => 
   assert.equal(r.ok, false);
   assert.ok(r.erros.some((m) => m.includes('60')));
 });
+
+test('A2 borda: limites inclusivos aceitos e NaN/versão/lado inválidos recusados', () => {
+  const e = criarEsquema('4-4-2');
+  e.jogadores[1].atributos.velMax = 6;
+  e.jogadores[2].atributos.velMax = 10;
+  e.jogadores[1].atributos.aceleracao = 2;
+  e.jogadores[2].atributos.aceleracao = 5;
+  e.jogadores[3].marcacao = { tipo: 'zona', raio: 3 };
+  e.jogadores[4].marcacao = { tipo: 'zona', raio: 30 };
+  e.jogadores[5].posicoes.ataque = { x: 0, y: 1 };
+  e.time.pressao = 0;
+  e.time.largura = 1;
+  assert.deepEqual(validarEsquema(e), { ok: true, erros: [] });
+
+  const n = criarEsquema('4-4-2');
+  n.jogadores[5].posicoes.ataque.x = NaN;
+  assert.equal(validarEsquema(n).ok, false);
+  const v = criarEsquema('4-4-2');
+  v.versao = 2;
+  assert.equal(validarEsquema(v).ok, false);
+  assert.throws(() => paraMetros({ x: 0.5, y: 0.5 }, 'outro'));
+  assert.throws(() => deMetros({ x: 1, y: 1 }, undefined));
+});
+
+test('A2 borda: criarEsquema tem atributos padrão 0,5, velMax 8,5, aceleração 3,5 e 1 goleiro', () => {
+  for (const f of FORMACOES) {
+    const e = criarEsquema(f);
+    assert.equal(e.nome, f);
+    assert.equal(e.jogadores.filter((j) => j.funcao === 'goleiro').length, 1);
+    for (const j of e.jogadores) {
+      assert.equal(j.atributos.velMax, 8.5);
+      assert.equal(j.atributos.aceleracao, 3.5);
+      assert.equal(j.atributos.passe, 0.5);
+    }
+  }
+});
