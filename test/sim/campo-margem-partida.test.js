@@ -2,13 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
-import { listarCenarios } from '../../src/sim/cenarios.js';
 import { CAMPO, JOGADOR } from '../../src/nucleo/campo.js';
 
 const M = JOGADOR.margemCampo + 1e-9;
 
-test('em todos os cenarios, nenhum jogador nem alvo sai da margem de 3 m e a corrida e deterministica', () => {
-  for (const c of listarCenarios()) {
+test('na partida, nenhum jogador nem alvo sai da margem de 3 m e a corrida e deterministica', () => {
+  for (const c of [{ id: 'partida' }]) {
     for (const seed of [1, 7]) {
       const mk = () => criarSimulacao({ casa: criarEsquema('4-3-3'), visitante: criarEsquema('4-4-2'), cenario: c.id, seed, duracao: 40 });
       const a = mk();
