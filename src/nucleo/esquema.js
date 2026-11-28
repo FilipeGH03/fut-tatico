@@ -76,6 +76,9 @@ import { limitar01 } from './util.js';
 
 /** @typedef {'casa' | 'visitante'} Lado */
 
+/** Tamanho máximo do nome do esquema, após trim (D17). */
+export const NOME_MAX = 60;
+
 export const FUNCOES = Object.freeze([
   'goleiro',
   'zagueiro',
@@ -301,6 +304,13 @@ export function validarEsquema(e) {
   const esq = /** @type {Record<string, any>} */ (e);
 
   if (esq.versao !== 1) erros.push('A versão do esquema deve ser 1.');
+
+  // D17: nome é string não vazia de até 60 caracteres após trim.
+  if (typeof esq.nome !== 'string' || esq.nome.trim() === '') {
+    erros.push('O nome do esquema deve ser um texto não vazio.');
+  } else if (esq.nome.trim().length > NOME_MAX) {
+    erros.push(`O nome do esquema deve ter no máximo ${NOME_MAX} caracteres (tem ${esq.nome.trim().length}).`);
+  }
 
   if (ehObjeto(esq.time)) {
     for (const campo of ['alturaLinha', 'compactacao', 'largura', 'pressao']) {

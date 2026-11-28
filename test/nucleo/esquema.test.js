@@ -190,3 +190,25 @@ test('casa e visitante ficam espelhados em torno do centro do campo', () => {
   assert.ok(paraMetros(gol, 'casa').x < 10);
   assert.ok(paraMetros(gol, 'visitante').x > CAMPO.comprimento - 10);
 });
+
+test('validar acusa nome vazio, só espaços, ausente ou que não é texto (D17)', () => {
+  for (const nome of ['', '   ', undefined, null, 5, {}]) {
+    const e = criarEsquema('4-4-2');
+    e.nome = nome;
+    const r = validarEsquema(e);
+    assert.equal(r.ok, false, String(nome));
+    assert.ok(r.erros.some((m) => m.includes('nome')), String(nome));
+  }
+});
+
+test('validar aceita nome de 60 caracteres após trim e recusa 61 (D17)', () => {
+  const e = criarEsquema('4-4-2');
+  e.nome = 'a'.repeat(60);
+  assert.deepEqual(validarEsquema(e), { ok: true, erros: [] });
+  e.nome = `  ${'a'.repeat(60)}  `;
+  assert.equal(validarEsquema(e).ok, true);
+  e.nome = 'a'.repeat(61);
+  const r = validarEsquema(e);
+  assert.equal(r.ok, false);
+  assert.ok(r.erros.some((m) => m.includes('60')));
+});
