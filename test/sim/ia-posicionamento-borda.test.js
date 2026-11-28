@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime } from '../../src/sim/ia/posicionamento.js';
+import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime, linhaDefensiva } from '../../src/sim/ia/posicionamento.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
@@ -87,4 +87,90 @@ test('simulacao: sem ninguem com a bola (ainda sem IA com bola) todos ficam em t
     if (s.bola.dono !== null) break;
     for (const j of s.jogadores) assert.ok(['transicao', 'reposicao', 'com_bola', 'disputando'].includes(j.estado), `${j.id} t=${s.t} ${j.estado}`);
   }
+});
+
+// ---- B5: teto da linha defensiva (D14), testes do testador ----
+
+test('teto D14: esquemas prontos do projeto respeitam alturaLinha na defesa (casa e visitante, bola em grade)', () => {
+  for (const fabrica of Object.values(ESQUEMAS_PRONTOS)) {
+    const e = fabrica();
+    const teto = e.time.alturaLinha * L;
+    const linha = linhaDefensiva(e);
+    for (let bx = 0; bx <= L; bx += 15) {
+      for (let by = 0; by <= W; by += 17) {
+        const c = alvosDoTime(e, 'casa', 'defesa', { x: bx, y: by });
+        const v = alvosDoTime(e, 'visitante', 'defesa', { x: L - bx, y: W - by });
+        for (const id of linha) {
+          assert.ok(c.get(id).x <= teto + 1e-9, `${e.nome} casa-${id} bola ${bx},${by}`);
+          assert.ok(v.get(id).x >= L - teto - 1e-9, `${e.nome} visitante-${id} bola ${bx},${by}`);
+        }
+      }
+    }
+  }
+});
+
+test('teto D14: baixar alturaLinha nunca adianta ninguem; so a linha defensiva muda e so em x (4-4-2, 3-5-2 e 5-4-1)', () => {
+  for (const formacao of ['4-4-2', '3-5-2', '5-4-1']) {
+    const linha = linhaDefensiva(criarEsquema(formacao));
+    for (const bola of [{ x: 10, y: 34 }, { x: 60, y: 5 }, { x: 100, y: 60 }]) {
+      let anterior = null;
+      for (const alt of [1, 0.7, 0.5, 0.3, 0.1, 0]) {
+        const e = criarEsquema(formacao);
+        e.time.alturaLinha = alt;
+        const a = alvosDoTime(e, 'casa', 'defesa', bola);
+        if (anterior) {
+          for (const j of e.jogadores) {
+            const p = a.get(j.id);
+            const q = anterior.get(j.id);
+            assert.ok(p.x <= q.x + 1e-9, `${formacao} alt ${alt} id ${j.id} avancou`);
+            assert.ok(Math.abs(p.y - q.y) < 1e-9);
+            if (!linha.has(j.id)) assert.ok(Math.abs(p.x - q.x) < 1e-9, `${formacao} id ${j.id} fora da linha mudou`);
+          }
+        }
+        anterior = a;
+      }
+    }
+  }
+});
+
+test('teto D14: alturaLinha 0 (controle no minimo) mantem todo alvo dentro do campo e nao mexe em ataque/transicao', () => {
+  for (const formacao of ['4-4-2', '4-3-3', '3-5-2', '4-2-3-1', '5-4-1']) {
+    const e = criarEsquema(formacao);
+    Object.assign(e.time, { alturaLinha: 0, compactacao: 1, largura: 1 });
+    const linha = linhaDefensiva(e);
+    for (const lado of ['casa', 'visitante']) {
+      const d = alvosDoTime(e, lado, 'defesa', { x: 105, y: 0 });
+      for (const [id, p] of d) {
+        assert.ok(p.x >= 0 && p.x <= L && p.y >= 0 && p.y <= W, `${formacao} ${lado} ${id}`);
+        if (linha.has(id)) assert.ok(Math.abs(lado === 'casa' ? p.x : L - p.x) < 1e-9);
+      }
+    }
+    const ref = criarEsquema(formacao);
+    Object.assign(ref.time, { compactacao: 1, largura: 1 });
+    for (const fase of ['ataque', 'transicao']) {
+      assert.deepEqual([...alvosDoTime(e, 'casa', fase, { x: 50, y: 20 })], [...alvosDoTime(ref, 'casa', fase, { x: 50, y: 20 })]);
+    }
+  }
+});
+
+test('teto D14: na simulacao, a linha defensiva em defesa nunca tem alvo alem do teto (retranca 5-4-1 contra posse 4-3-3, 90 s)', () => {
+  const casa = ESQUEMAS_PRONTOS.retranca541();
+  const visitante = ESQUEMAS_PRONTOS.posse433();
+  const sim = criarSimulacao({ casa, visitante, seed: 21, duracao: 90 });
+  sim.avancar(90);
+  const linha = linhaDefensiva(casa);
+  const teto = casa.time.alturaLinha * L;
+  let n = 0;
+  for (const s of sim.historico()) {
+    for (const j of s.jogadores) {
+      if (j.time !== 'casa' || !linha.has(j.num) || j.estado !== 'posicionando') continue;
+      // 'posicionando' com a bola do adversario e fase defesa => alvo no teto; nas outras fases o alvo e outro, entao so conta quando bate com a defesa
+      const defesa = alvosDoTime(casa, 'casa', 'defesa', s.bola).get(j.num);
+      if (Math.abs(defesa.x - j.alvo.x) < 1e-9 && Math.abs(defesa.y - j.alvo.y) < 1e-9) {
+        assert.ok(j.alvo.x <= teto + 1e-9, `${j.id} t=${s.t}`);
+        n++;
+      }
+    }
+  }
+  assert.ok(n > 0, 'a casa nunca ficou em defesa posicionando');
 });
