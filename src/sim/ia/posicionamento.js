@@ -1,0 +1,190 @@
+// @ts-check
+
+import { CAMPO } from '../../nucleo/campo.js';
+import { deMetros, paraMetros } from '../../nucleo/esquema.js';
+
+/**
+ * IA de posicionamento por fase (B5). Funções puras: quem guarda o estado é a
+ * simulação. Sem DOM, sem relógio, sem aleatoriedade.
+ *
+ * Fase do time:
+ * - com a posse (ou a última posse foi dele, bola solta depois do passe) → `ataque`;
+ * - logo depois de perder a posse → `transicao` por {@link DURACAO_TRANSICAO} s, depois `defesa`;
+ * - antes de alguém ter a bola (saída) → `transicao`.
+ *
+ * Posição-alvo (no referencial normalizado do time, atacando para a direita):
+ * 1. foto da fase (`posicoes[fase]`);
+ * 2. largura: a abertura em y em torno do meio (0,5) é multiplicada por
+ *    {@link fatorLargura} (largura 0,5 = foto como desenhada);
+ * 3. altura da linha (só na defesa): o bloco de linha inteiro desliza em x para a
+ *    média da linha defensiva (zagueiros e laterais) ficar em {@link xLinha};
+ * 4. deslize: o alvo anda a fração `compactacao · DESLIZE` do caminho até a bola,
+ *    em x e em y (o bloco segue a bola e encolhe em volta dela);
+ * 5. na defesa, ninguém da linha defensiva passa de {@link xLinha} (a linha
+ *    recua com a bola atrás dela, mas não sobe além da altura configurada);
+ * 6. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
+ *
+ * O goleiro só usa os passos 1, 4 e 6 (a posição dele de verdade entra com B9).
+ *
+ * @typedef {import('../../nucleo/esquema.js').Esquema} Esquema
+ * @typedef {import('../../nucleo/esquema.js').JogadorEsquema} JogadorEsquema
+ * @typedef {import('../../nucleo/esquema.js').Lado} Lado
+ * @typedef {import('../../nucleo/esquema.js').Ponto} Ponto
+ * @typedef {'ataque' | 'defesa' | 'transicao'} Fase
+ *
+ * @typedef {object} MemoriaFases
+ * Lembrança da posse para decidir a fase de cada time.
+ * @property {Lado | null} ultimaPosse último time que teve a bola (`null` antes do primeiro domínio)
+ * @property {Record<Lado, number>} perdeu instante (s) em que cada time perdeu a posse pela última vez (`-Infinity` = nunca)
+ */
+
+/** Tempo (s) na foto de transição depois de perder a posse, antes de ir para a defesa. */
+export const DURACAO_TRANSICAO = 3;
+
+/** Fração máxima do caminho até a bola que o alvo anda (com `compactacao` = 1). */
+export const DESLIZE = 0.4;
+
+/** Abertura em y com `largura` 0 e com `largura` 1 (fator sobre a foto). */
+export const LARGURA_MIN = 0.6;
+export const LARGURA_MAX = 1.4;
+
+/** x normalizado da linha defensiva com `alturaLinha` 0 e com `alturaLinha` 1. */
+export const LINHA_MIN = 0.1;
+export const LINHA_MAX = 0.5;
+
+/** Funções que formam a linha defensiva. */
+export const FUNCOES_LINHA = Object.freeze(['zagueiro', 'lateral']);
+
+/** Grande área do próprio time, normalizada (o goleiro não sai dela). */
+const AREA = Object.freeze({
+  xMax: CAMPO.areaGrandeProfundidade / CAMPO.comprimento,
+  yMin: (CAMPO.largura - CAMPO.areaGrandeLargura) / 2 / CAMPO.largura,
+  yMax: (CAMPO.largura + CAMPO.areaGrandeLargura) / 2 / CAMPO.largura,
+});
+
+/**
+ * Memória vazia: ninguém teve a bola ainda.
+ * @returns {MemoriaFases}
+ */
+export function criarMemoriaFases() {
+  return { ultimaPosse: null, perdeu: { casa: -Infinity, visitante: -Infinity } };
+}
+
+/**
+ * Atualiza a memória com a posse atual (muta no lugar). Bola solta (`posse`
+ * `null`) não muda nada: quem teve a bola por último continua sendo o dono da fase.
+ * @param {MemoriaFases} memoria
+ * @param {Lado | null} posse
+ * @param {number} t s
+ */
+export function atualizarMemoriaFases(memoria, posse, t) {
+  if (posse === null || posse === memoria.ultimaPosse) return;
+  if (memoria.ultimaPosse !== null) memoria.perdeu[memoria.ultimaPosse] = t;
+  memoria.ultimaPosse = posse;
+}
+
+/**
+ * Fase em que o time se posiciona no instante `t`.
+ * @param {MemoriaFases} memoria
+ * @param {Lado} time
+ * @param {number} t s
+ * @returns {Fase}
+ */
+export function faseDoTime(memoria, time, t) {
+  if (memoria.ultimaPosse === null) return 'transicao';
+  if (memoria.ultimaPosse === time) return 'ataque';
+  return t - memoria.perdeu[time] < DURACAO_TRANSICAO ? 'transicao' : 'defesa';
+}
+
+/**
+ * Fator de abertura em y para o parâmetro `largura` (0-1).
+ * @param {number} largura
+ */
+export function fatorLargura(largura) {
+  return LARGURA_MIN + (LARGURA_MAX - LARGURA_MIN) * largura;
+}
+
+/**
+ * x normalizado da linha defensiva para o parâmetro `alturaLinha` (0-1).
+ * @param {number} alturaLinha
+ */
+export function xLinha(alturaLinha) {
+  return LINHA_MIN + (LINHA_MAX - LINHA_MIN) * alturaLinha;
+}
+
+/**
+ * Quem forma a linha defensiva: zagueiros e laterais; sem nenhum, o jogador de
+ * linha mais recuado na foto de defesa (empate: menor id).
+ * @param {Esquema} esquema
+ * @returns {Set<number>} ids
+ */
+export function linhaDefensiva(esquema) {
+  const linha = esquema.jogadores.filter((j) => FUNCOES_LINHA.includes(j.funcao));
+  if (linha.length > 0) return new Set(linha.map((j) => j.id));
+  const deLinha = esquema.jogadores
+    .filter((j) => j.funcao !== 'goleiro')
+    .sort((a, b) => a.posicoes.defesa.x - b.posicoes.defesa.x || a.id - b.id);
+  return new Set(deLinha.length > 0 ? [deLinha[0].id] : []);
+}
+
+/**
+ * Posições-alvo de todos os jogadores do time, em metros.
+ * @param {Esquema} esquema
+ * @param {Lado} time
+ * @param {Fase} fase
+ * @param {Ponto} bola posição da bola em metros
+ * @returns {Map<number, Ponto>} id do esquema → alvo em metros
+ */
+export function alvosDoTime(esquema, time, fase, bola) {
+  const { compactacao, largura, alturaLinha } = esquema.time;
+  const k = compactacao * DESLIZE;
+  const fL = fatorLargura(largura);
+  const b = deMetros(
+    { x: limitar(bola.x, 0, CAMPO.comprimento), y: limitar(bola.y, 0, CAMPO.largura) },
+    time,
+  );
+
+  const linha = linhaDefensiva(esquema);
+  const xL = xLinha(alturaLinha);
+  let dxAltura = 0;
+  if (fase === 'defesa' && linha.size > 0) {
+    let soma = 0;
+    for (const j of esquema.jogadores) if (linha.has(j.id)) soma += j.posicoes.defesa.x;
+    dxAltura = xL - soma / linha.size;
+  }
+
+  /** @type {Map<number, Ponto>} */
+  const alvos = new Map();
+  for (const j of esquema.jogadores) {
+    const foto = j.posicoes[fase];
+    const goleiro = j.funcao === 'goleiro';
+    let x = foto.x;
+    let y = foto.y;
+    if (!goleiro) {
+      y = 0.5 + (y - 0.5) * fL;
+      x += dxAltura;
+    }
+    x += k * (b.x - x);
+    y += k * (b.y - y);
+    if (goleiro) {
+      x = limitar(x, 0, AREA.xMax);
+      y = limitar(y, AREA.yMin, AREA.yMax);
+    } else {
+      if (fase === 'defesa' && linha.has(j.id)) x = Math.min(x, xL);
+      x = limitar(x, 0, 1);
+      y = limitar(y, 0, 1);
+    }
+    const m = paraMetros({ x, y }, time);
+    alvos.set(j.id, { x: limitar(m.x, 0, CAMPO.comprimento), y: limitar(m.y, 0, CAMPO.largura) });
+  }
+  return alvos;
+}
+
+/**
+ * @param {number} v
+ * @param {number} min
+ * @param {number} max
+ */
+function limitar(v, min, max) {
+  return Math.min(max, Math.max(min, v));
+}

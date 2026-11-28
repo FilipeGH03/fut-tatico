@@ -5,6 +5,7 @@ import { BOLA, CAMPO, TEMPO } from '../nucleo/campo.js';
 import { paraMetros, validarEsquema } from '../nucleo/esquema.js';
 import { criarBola, passoBola } from './bola.js';
 import { criarJogador, passoJogadores } from './jogador.js';
+import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime } from './ia/posicionamento.js';
 import {
   PAUSA_GOL,
   PAUSA_REPOSICAO,
@@ -20,9 +21,11 @@ import {
  * simulado é o contador de passos dividido por 60, e toda aleatoriedade (quando
  * houver) vem do gerador com seed. Mesma entrada ⇒ mesmos estados, bit a bit.
  *
- * IA provisória (B3): a cada passo de IA cada jogador vai para a foto da fase
- * (ataque se o time tem a posse, defesa se é o adversário, transição se a bola
- * é disputada). A IA de verdade (B5 em diante) troca `decidirAlvos`.
+ * IA de posicionamento (B5, `ia/posicionamento.js`): a cada passo de IA cada
+ * jogador vai para o alvo da fase do time (ataque com a posse, transição por
+ * `DURACAO_TRANSICAO` s depois de perder a bola e então defesa), ajustado por
+ * largura, altura da linha e deslize em direção à bola. Marcação, pressão e o
+ * jogo com a bola entram com B6 em diante.
  *
  * @typedef {import('../nucleo/esquema.js').Esquema} Esquema
  * @typedef {import('../nucleo/esquema.js').JogadorEsquema} JogadorEsquema
@@ -251,6 +254,8 @@ export function criarNucleoSimulacao(opcoes) {
   let passePendente = null;
   /** @type {Evento | null} chute ainda rolando (resultado null) */
   let chutePendente = null;
+  /** Quem teve a bola por último e quando cada time a perdeu (fase de posicionamento). */
+  const memoriaFases = criarMemoriaFases();
   /** Posição da bola no fim do passo anterior: ponta inicial do segmento que cruza a linha. */
   const ultima = { x: bola.x, y: bola.y, z: bola.z };
 
@@ -481,9 +486,16 @@ export function criarNucleoSimulacao(opcoes) {
     chutePendente = eventos[eventos.length - 1];
   }
 
-  /** IA provisória: cada jogador vai para a foto da fase. */
+  /** IA de posicionamento: cada jogador vai para o alvo da fase do time. */
   function decidirAlvos() {
-    const p = posse();
+    const t = passos / TEMPO.fisicaHz;
+    atualizarMemoriaFases(memoriaFases, posse(), t);
+    /** @type {Record<Time, 'ataque' | 'defesa' | 'transicao'>} */
+    const fases = { casa: faseDoTime(memoriaFases, 'casa', t), visitante: faseDoTime(memoriaFases, 'visitante', t) };
+    const alvos = {
+      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola),
+      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola),
+    };
     for (const a of atletas) {
       if (pausa && pausa.cobrador === a) {
         // Quem repõe fica na bola até ela voltar a rolar.
@@ -491,11 +503,9 @@ export function criarNucleoSimulacao(opcoes) {
         a.estado = 'reposicao';
         continue;
       }
-      /** @type {'ataque' | 'defesa' | 'transicao'} */
-      const foto = p === null ? 'transicao' : p === a.time ? 'ataque' : 'defesa';
-      const m = paraMetros(a.esquema.posicoes[foto], a.time);
-      a.alvo = { x: m.x, y: m.y };
-      a.estado = a.id === dono ? 'com_bola' : 'posicionando';
+      const alvo = /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
+      a.alvo = { x: alvo.x, y: alvo.y };
+      a.estado = a.id === dono ? 'com_bola' : fases[a.time] === 'transicao' ? 'transicao' : 'posicionando';
     }
   }
 
@@ -557,6 +567,8 @@ export function criarNucleoSimulacao(opcoes) {
     ultima.x = bola.x;
     ultima.y = bola.y;
     ultima.z = bola.z;
+    // A posse é vigiada a cada passo, para a transição contar do instante exato da perda.
+    atualizarMemoriaFases(memoriaFases, posse(), passos / TEMPO.fisicaHz);
     if (passos % PASSOS_POR_IA === 0) decidirAlvos();
     // O snapshot final (fase fim) entra sempre, mesmo fora da grade de 0,1 s (D13);
     // na grade ele já é o snapshot regular, sem duplicar.

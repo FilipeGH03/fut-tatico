@@ -5,6 +5,7 @@ import { criarSimulacao, DT, IA_HZ, HIST_HZ } from '../../src/sim/simulacao.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
+import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
 
 const FASES = ['saida', 'jogo', 'lateral', 'escanteio', 'tiro_meta', 'tiro_livre', 'gol', 'fim'];
 const ESTADOS = ['posicionando', 'marcando', 'cobrindo', 'pressionando', 'disputando', 'com_bola', 'transicao', 'reposicao'];
@@ -221,16 +222,17 @@ test('jogadores vem em ordem de id mesmo com o esquema embaralhado', () => {
   assert.deepEqual(e.jogadores.slice(0, 11).map((j) => j.num), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 });
 
-test('posicao inicial: foto de defesa, visitante espelhado; alvo: foto de transicao', () => {
+test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento da fase de transicao (B5)', () => {
   const casa = criarEsquema('4-3-3');
   const visitante = retranca541();
   const e = criarSimulacao({ casa, visitante, seed: 1 }).estado();
+  const alvos = alvosDoTime(casa, 'casa', 'transicao', e.bola);
   for (const j of casa.jogadores) {
     const s = e.jogadores.find((x) => x.id === `casa-${j.id}`);
     const p = paraMetros(j.posicoes.defesa, 'casa');
     assert.ok(Math.hypot(s.x - p.x, s.y - p.y) < 1e-9);
-    const alvo = paraMetros(j.posicoes.transicao, 'casa');
-    assert.deepEqual(s.alvo, alvo);
+    assert.deepEqual(s.alvo, alvos.get(j.id));
+    assert.equal(s.estado, 'transicao');
   }
   for (const j of visitante.jogadores) {
     const s = e.jogadores.find((x) => x.id === `visitante-${j.id}`);
@@ -242,7 +244,7 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: foto de transi
   assert.ok(e.jogadores.find((j) => j.id.startsWith('visitante') && j.funcao === 'goleiro').x > 90);
 });
 
-test('IA provisoria: jogadores convergem para a foto de transicao dentro do campo', () => {
+test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', () => {
   const sim = nova();
   sim.avancar(60);
   const e = sim.estado();
