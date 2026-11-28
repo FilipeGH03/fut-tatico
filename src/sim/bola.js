@@ -3,8 +3,8 @@
 import { BOLA, TEMPO } from '../nucleo/campo.js';
 
 /**
- * Física da bola 2,5D (D5): Euler semi-implícito, gravidade e arrasto no ar,
- * rolagem no chão, quique com restituição. Sem efeito Magnus.
+ * Física da bola 2,5D (D5, D10): Euler semi-implícito, gravidade e arrasto no ar,
+ * rolagem constante mais arrasto no chão, quique com restituição. Sem efeito Magnus.
  * Metros, y para cima; `z` é a altura do centro (no chão vale `BOLA.raio`).
  */
 
@@ -120,7 +120,8 @@ export function passoBola(bola, dt = DT) {
 }
 
 /**
- * Rolagem: desaceleração constante `BOLA.rolagem` na direção do movimento.
+ * Rolagem (D10): desaceleração constante `BOLA.rolagem` (c) mais o mesmo
+ * arrasto aerodinâmico do ar, a = -c - K·v², na direção do movimento.
  * @param {EstadoBola} bola
  * @param {number} dt
  */
@@ -128,7 +129,7 @@ function rolar(bola, dt) {
   bola.z = BOLA.raio;
   const v = Math.hypot(bola.vx, bola.vy);
   if (v === 0) return;
-  const novo = v - BOLA.rolagem * dt;
+  const novo = v - (BOLA.rolagem + ARRASTO_K * v * v) * dt;
   if (novo <= 0) {
     bola.vx = 0;
     bola.vy = 0;

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarBola, lancar, passoBola, energia, noChao, DT } from '../../src/sim/bola.js';
 import { BOLA, TOQUES } from '../../src/nucleo/campo.js';
+import { distanciaParadaBola } from '../../src/nucleo/cinematica.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
 
 /** Roda até a bola parar (ou `maxPassos`); chama `aoPassar` depois de cada passo. */
@@ -20,12 +21,12 @@ function ateQuique(bola) {
   while (bola.quiques === 0 && n++ < 1200) passoBola(bola);
 }
 
-test('passe rasteiro para na distância prevista v²/(2·rolagem), ±10%', () => {
-  for (const v of [8, 10, 12, 14]) {
+test('passe rasteiro para na distância prevista ln(1 + K·v0²/c)/(2K) (D10), ±10%', () => {
+  for (const v of [8, 10, 12, 14, 22, 30]) {
     const bola = criarBola({ x: 10, y: 20 });
     lancar(bola, v, 0, 0);
     rodar(bola, 60 * 60);
-    const esperado = (v * v) / (2 * BOLA.rolagem);
+    const esperado = distanciaParadaBola(v);
     const andou = bola.x - 10;
     assert.ok(Math.abs(andou - esperado) <= 0.1 * esperado, `v=${v} andou=${andou} esperado=${esperado}`);
     assert.equal(bola.y, 20);
@@ -38,7 +39,16 @@ test('passe rasteiro na diagonal para na mesma distância', () => {
   lancar(bola, 10, 0, Math.PI / 4);
   rodar(bola, 60 * 60);
   const d = Math.hypot(bola.x - 50, bola.y - 30);
-  assert.ok(Math.abs(d - 50) <= 5, `d=${d}`);
+  const esperado = distanciaParadaBola(10);
+  assert.ok(Math.abs(d - esperado) <= 0.1 * esperado, `d=${d} esperado=${esperado}`);
+});
+
+test('chute rasteiro de 30 m/s não rola 450 m: para em menos de 100 m (D10)', () => {
+  const bola = criarBola({ x: 0, y: 20 });
+  lancar(bola, 30, 0, 0);
+  rodar(bola, 60 * 120);
+  assert.ok(bola.x < 100, `x=${bola.x}`);
+  assert.ok(bola.x < 450 / 4);
 });
 
 test('lançamento a 22 m/s e 30° quica pela primeira vez entre 30 e 43 m', () => {
