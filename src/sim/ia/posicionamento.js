@@ -13,18 +13,18 @@ import { deMetros, paraMetros } from '../../nucleo/esquema.js';
  * - antes de alguém ter a bola (saída) → `transicao`.
  *
  * Posição-alvo (no referencial normalizado do time, atacando para a direita):
- * 1. foto da fase (`posicoes[fase]`);
+ * 1. foto da fase (`posicoes[fase]`); na defesa a foto desenhada é a base (D14):
+ *    `alturaLinha` não desloca o bloco;
  * 2. largura: a abertura em y em torno do meio (0,5) é multiplicada por
  *    {@link fatorLargura} (largura 0,5 = foto como desenhada);
- * 3. altura da linha (só na defesa): o bloco de linha inteiro desliza em x para a
- *    média da linha defensiva (zagueiros e laterais) ficar em {@link xLinha};
- * 4. deslize: o alvo anda a fração `compactacao · DESLIZE` do caminho até a bola,
+ * 3. deslize: o alvo anda a fração `compactacao · DESLIZE` do caminho até a bola,
  *    em x e em y (o bloco segue a bola e encolhe em volta dela);
- * 5. na defesa, ninguém da linha defensiva passa de {@link xLinha} (a linha
- *    recua com a bola atrás dela, mas não sobe além da altura configurada);
- * 6. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
+ * 4. teto da linha (só na defesa, D14): ninguém da linha defensiva passa de
+ *    {@link xLinha} = `alturaLinha` (`alturaLinha · 105 m` do próprio gol); a
+ *    linha acompanha a bola a partir da foto, mas não sobe além do teto;
+ * 5. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
  *
- * O goleiro só usa os passos 1, 4 e 6 (a posição dele de verdade entra com B9).
+ * O goleiro só usa os passos 1, 3 e 5 (a posição dele de verdade entra com B9).
  *
  * @typedef {import('../../nucleo/esquema.js').Esquema} Esquema
  * @typedef {import('../../nucleo/esquema.js').JogadorEsquema} JogadorEsquema
@@ -47,10 +47,6 @@ export const DESLIZE = 0.4;
 /** Abertura em y com `largura` 0 e com `largura` 1 (fator sobre a foto). */
 export const LARGURA_MIN = 0.6;
 export const LARGURA_MAX = 1.4;
-
-/** x normalizado da linha defensiva com `alturaLinha` 0 e com `alturaLinha` 1. */
-export const LINHA_MIN = 0.1;
-export const LINHA_MAX = 0.5;
 
 /** Funções que formam a linha defensiva. */
 export const FUNCOES_LINHA = Object.freeze(['zagueiro', 'lateral']);
@@ -105,11 +101,12 @@ export function fatorLargura(largura) {
 }
 
 /**
- * x normalizado da linha defensiva para o parâmetro `alturaLinha` (0-1).
+ * Teto (x normalizado, atacando para a direita) da linha defensiva na defesa
+ * para o parâmetro `alturaLinha` (0-1): `alturaLinha · 105 m` do próprio gol (D14).
  * @param {number} alturaLinha
  */
 export function xLinha(alturaLinha) {
-  return LINHA_MIN + (LINHA_MAX - LINHA_MIN) * alturaLinha;
+  return limitar(alturaLinha, 0, 1);
 }
 
 /**
@@ -146,12 +143,6 @@ export function alvosDoTime(esquema, time, fase, bola) {
 
   const linha = linhaDefensiva(esquema);
   const xL = xLinha(alturaLinha);
-  let dxAltura = 0;
-  if (fase === 'defesa' && linha.size > 0) {
-    let soma = 0;
-    for (const j of esquema.jogadores) if (linha.has(j.id)) soma += j.posicoes.defesa.x;
-    dxAltura = xL - soma / linha.size;
-  }
 
   /** @type {Map<number, Ponto>} */
   const alvos = new Map();
@@ -160,10 +151,7 @@ export function alvosDoTime(esquema, time, fase, bola) {
     const goleiro = j.funcao === 'goleiro';
     let x = foto.x;
     let y = foto.y;
-    if (!goleiro) {
-      y = 0.5 + (y - 0.5) * fL;
-      x += dxAltura;
-    }
+    if (!goleiro) y = 0.5 + (y - 0.5) * fL;
     x += k * (b.x - x);
     y += k * (b.y - y);
     if (goleiro) {
