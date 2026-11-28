@@ -38,3 +38,27 @@ test('meias-luas terminam exatamente na linha da área grande', () => {
   }
   assert.equal(g.faixas.length, 15);
 });
+
+/** Corpo da regra CSS cujo seletor é exatamente `seletor` (primeira ocorrência). */
+function regra(seletor) {
+  const m = css.match(new RegExp(`(?:^|\})\s*${seletor.replace(/[.*+?^${}()|[\]\]/g, '\$&')}\s*\{([^}]*)\}`, 'm'));
+  assert.ok(m, `regra ${seletor} ausente`);
+  return m[1];
+}
+
+test('celular: barra, grupos, overlays e estatísticas quebram linha em vez de cortar', () => {
+  assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  for (const sel of ['.barra', '.barra-grupo', '.rodape', '.rodape-grupo,\n.estatisticas']) {
+    const corpo = sel.includes('\n') ? css.match(/\.rodape-grupo,\s*\.estatisticas\s*\{([^}]*)\}/)[1] : regra(sel);
+    assert.match(corpo, /flex-wrap:\s*wrap/, `${sel} sem flex-wrap: wrap`);
+  }
+});
+
+test('celular: campo ocupa a largura inteira, sem largura fixa que force rolagem horizontal', () => {
+  assert.match(regra('.campo-area canvas'), /width:\s*100%/);
+  assert.match(regra('.corpo'), /minmax\(0,\s*1fr\)/);
+  assert.match(regra('.campo-area'), /min-width:\s*0/);
+  const celular = css.slice(css.indexOf('@media (max-width: 699.98px)'));
+  assert.match(celular, /aspect-ratio:\s*111\s*\/\s*74/);
+  assert.ok(!/\bwidth:\s*\d+(\.\d+)?px/.test(css), 'largura fixa em px no CSS');
+});
