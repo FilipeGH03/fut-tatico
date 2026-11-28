@@ -61,3 +61,19 @@ test('tempoBola: distancia zero, velocidade zero/negativa/NaN', () => {
   assert.equal(tempoBola(o, { x: 4, y: 3 }, -5), Infinity);
   assert.equal(tempoBola(o, { x: 4, y: 3 }, NaN), Infinity);
 });
+
+test('tempoBola confere com integracao numerica de a = -c - K v^2', () => {
+  const K = (0.5 * BOLA.densidadeAr * BOLA.arrasto * BOLA.area) / BOLA.massa;
+  for (const [v0, d] of [[10, 15], [20, 40], [30, 60]]) {
+    let v = v0, x = 0, t = 0;
+    const dt = 1e-5;
+    while (x < d && v > 0) {
+      v -= (BOLA.rolagem + K * v * v) * dt;
+      x += v * dt;
+      t += dt;
+    }
+    assert.ok(x >= d, `integracao nao chegou v0=${v0}`);
+    const r = tempoBola({ x: 0, y: 0 }, { x: d, y: 0 }, v0);
+    assert.ok(Math.abs(r - t) < 0.01, `v0=${v0} d=${d} fechada=${r} num=${t}`);
+  }
+});
