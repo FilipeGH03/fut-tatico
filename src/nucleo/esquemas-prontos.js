@@ -18,6 +18,24 @@ function definirEstilo(j, estilo) {
 }
 
 /**
+ * D16: a altura da linha só limita o deslize; a foto de defesa não é puxada
+ * para trás pelo teto. Nos prontos de linha alta a foto de defesa dos
+ * defensores fica na altura da linha, e meio e ataque ficam à frente dela.
+ * @param {Esquema} e
+ */
+function adiantarFotoDeDefesa(e) {
+  const linha = e.time.alturaLinha;
+  for (const j of e.jogadores) {
+    const p = j.posicoes.defesa;
+    if (j.funcao === 'goleiro') continue;
+    if (j.funcao === 'zagueiro') p.x = Math.max(p.x, linha - 0.02);
+    else if (j.funcao === 'lateral') p.x = Math.max(p.x, linha);
+    else if (j.funcao === 'atacante' || j.funcao === 'ponta') p.x = Math.max(p.x, Math.min(linha + 0.15, 0.95));
+    else p.x = Math.max(p.x, Math.min(linha + 0.1, 0.95));
+  }
+}
+
+/**
  * 5-4-1 de retranca: linha baixa, time compacto e estreito, pouca pressão,
  * saída em lançamentos para o atacante.
  * @returns {Esquema}
@@ -62,6 +80,7 @@ export function posse433() {
       definirEstilo(j, { passeCurto: 0.7, lancamento: 0.12, conducao: 0.1, chute: 0.08 });
     }
   }
+  adiantarFotoDeDefesa(e);
   return e;
 }
 
@@ -81,6 +100,7 @@ export function pressaoAlta442() {
     j.atributos.aceleracao = 3.8;
     definirEstilo(j, { passeCurto: 0.4, lancamento: 0.2, conducao: 0.2, chute: 0.2 });
   }
+  adiantarFotoDeDefesa(e);
   return e;
 }
 

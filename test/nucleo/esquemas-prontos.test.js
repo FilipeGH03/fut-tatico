@@ -36,3 +36,19 @@ test('pressão alta 4-4-2', () => {
   assert.ok(e.time.pressao >= 0.8);
   assert.ok(e.time.alturaLinha >= 0.65);
 });
+
+/** Altura média da foto de defesa da linha defensiva (zagueiros e laterais). */
+function alturaMediaLinhaDefesa(e) {
+  const l = e.jogadores.filter((j) => j.funcao === 'zagueiro' || j.funcao === 'lateral');
+  return l.reduce((a, j) => a + j.posicoes.defesa.x, 0) / l.length;
+}
+
+test('D16: foto de defesa da linha acompanha a identidade de cada pronto', () => {
+  assert.ok(alturaMediaLinhaDefesa(retranca541()) <= 0.35);
+  const posse = posse433();
+  assert.ok(alturaMediaLinhaDefesa(posse) >= posse.time.alturaLinha - 0.05);
+  assert.ok(alturaMediaLinhaDefesa(posse) >= 0.5);
+  const pressao = pressaoAlta442();
+  assert.ok(alturaMediaLinhaDefesa(pressao) >= pressao.time.alturaLinha - 0.05);
+  assert.ok(alturaMediaLinhaDefesa(pressao) >= 0.65);
+});
