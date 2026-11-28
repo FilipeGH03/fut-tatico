@@ -2,6 +2,19 @@
 
 import { criarVista } from './escala.js';
 import { desenharCampo } from './desenho-campo.js';
+import { desenharJogadores } from './desenho-jogadores.js';
+import { FORMACOES } from '../nucleo/esquema.js';
+import {
+  FASES,
+  criarEditor,
+  trocarFormacao,
+  trocarFase,
+  apertar,
+  mover,
+  soltar,
+  acharJogador,
+  jogadoresNaFase,
+} from './editor.js';
 
 /**
  * Ponto de entrada da página: monta o canvas do campo (hiDPI, redimensionável),
@@ -10,6 +23,8 @@ import { desenharCampo } from './desenho-campo.js';
 
 /** @typedef {import('./escala.js').Vista} Vista */
 /** @typedef {import('./desenho-campo.js').CoresCampo} CoresCampo */
+/** @typedef {import('./desenho-jogadores.js').CoresJogadores} CoresJogadores */
+/** @typedef {import('./editor.js').EstadoEditor} EstadoEditor */
 
 const CHAVE_TEMA = 'futebol-tatico.tema';
 const TEMAS = /** @type {const} */ (['claro', 'escuro']);
@@ -49,6 +64,21 @@ function lerCores() {
   };
 }
 
+/**
+ * @returns {CoresJogadores}
+ */
+function lerCoresJogadores() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (/** @type {string} */ nome) => css.getPropertyValue(nome).trim();
+  return {
+    corpo: v('--jogador-corpo'),
+    goleiro: v('--jogador-goleiro'),
+    texto: v('--jogador-texto'),
+    borda: v('--jogador-borda'),
+    selecao: v('--jogador-selecao'),
+  };
+}
+
 /** @returns {'claro' | 'escuro' | null} */
 function temaSalvo() {
   try {
@@ -81,6 +111,9 @@ export function iniciar() {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D indisponível neste navegador');
 
+  /** Estado do editor (formação, fase, seleção e arrasto); só `editor.js` o altera. */
+  let editor = criarEditor();
+
   const redesenhar = () => {
     const caixa = area.getBoundingClientRect();
     if (caixa.width < 1 || caixa.height < 1) return;
@@ -93,7 +126,81 @@ export function iniciar() {
     if (canvas.height !== vista.alturaDispositivo) canvas.height = vista.alturaDispositivo;
     vistaAtual = vista;
     desenharCampo(ctx, vista, lerCores());
+    desenharJogadores(ctx, vista, jogadoresNaFase(editor.esquema, editor.fase), lerCoresJogadores(), {
+      selecionado: editor.selecionado,
+      arrastando: editor.arrasto !== null,
+    });
   };
+
+  /** @param {EstadoEditor} novo */
+  const aplicar = (novo) => {
+    if (novo === editor) return;
+    editor = novo;
+    redesenhar();
+  };
+
+  // Formação: troca o esquema da casa.
+  const seletorEsquema = /** @type {HTMLSelectElement} */ (porId('esquema-escolha'));
+  seletorEsquema.replaceChildren(
+    ...FORMACOES.map((f) => {
+      const o = document.createElement('option');
+      o.value = f;
+      o.textContent = f;
+      return o;
+    }),
+  );
+  seletorEsquema.value = editor.esquema.formacao;
+  seletorEsquema.addEventListener('change', () => aplicar(trocarFormacao(editor, seletorEsquema.value)));
+
+  // Fase: Ataque, Defesa ou Transição (cada uma é uma foto do esquema).
+  const botoesFase = new Map(FASES.map((f) => [f, /** @type {HTMLButtonElement} */ (porId(`fase-${f}`))]));
+  const marcarFase = () => {
+    for (const [f, b] of botoesFase) {
+      const ativa = f === editor.fase;
+      b.classList.toggle('ativo', ativa);
+      b.setAttribute('aria-pressed', String(ativa));
+    }
+  };
+  for (const [f, b] of botoesFase) {
+    b.addEventListener('click', () => {
+      aplicar(trocarFase(editor, f));
+      marcarFase();
+    });
+  }
+  marcarFase();
+
+  // Arrastar jogadores no campo (mouse, toque e caneta pelo mesmo evento).
+  /** @param {PointerEvent} ev */
+  const pontoDoEvento = (ev) => {
+    const caixa = canvas.getBoundingClientRect();
+    return { x: ev.clientX - caixa.left, y: ev.clientY - caixa.top };
+  };
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (!vistaAtual || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+    const novo = apertar(editor, vistaAtual, pontoDoEvento(ev));
+    if (novo.arrasto) {
+      canvas.setPointerCapture(ev.pointerId);
+      canvas.classList.add('arrastando');
+      ev.preventDefault();
+    }
+    aplicar(novo);
+  });
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!vistaAtual) return;
+    const p = pontoDoEvento(ev);
+    if (editor.arrasto) {
+      aplicar(mover(editor, vistaAtual, p));
+    } else {
+      const sobre = acharJogador(editor.esquema, editor.fase, vistaAtual, p) !== null;
+      canvas.classList.toggle('sobre-jogador', sobre);
+    }
+  });
+  const terminarArrasto = () => {
+    canvas.classList.remove('arrastando');
+    aplicar(soltar(editor));
+  };
+  canvas.addEventListener('pointerup', terminarArrasto);
+  canvas.addEventListener('pointercancel', terminarArrasto);
 
   // Tema: escolha salva > preferência do sistema.
   const inicial = temaSalvo();
