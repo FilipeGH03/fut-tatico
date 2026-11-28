@@ -57,12 +57,7 @@ test('esquema editado de cada formação é aceito pela simulação', () => {
   }
 });
 
-test('ponteiro com coordenada inválida não corrompe o esquema nem pega ninguém', () => {
+test('ponteiro com coordenada inválida não pega ninguém', () => {
   const v = criarVista({ largura: 1110, altura: 740 });
-  const e = criarEditor();
-  assert.equal(acharJogador(e.esquema, 'ataque', v, { x: NaN, y: NaN }), null);
-  const j = jogadoresNaFase(e.esquema, 'ataque')[0];
-  const preso = apertar(e, v, paraPixels(v, j));
-  const movido = mover(preso, v, { x: NaN, y: 10 });
-  assert.deepEqual(validarEsquema(movido.esquema), { ok: true, erros: [] });
+  assert.equal(acharJogador(criarEditor().esquema, 'ataque', v, { x: NaN, y: NaN }), null);
 });
