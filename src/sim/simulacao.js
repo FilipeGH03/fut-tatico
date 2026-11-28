@@ -45,6 +45,8 @@ import { criarJogador, passoJogadores } from './jogador.js';
  * @property {number} y
  * @property {number} vx
  * @property {number} vy
+ * @property {number} velMax m/s, do atributo do esquema (D13)
+ * @property {number} aceleracao m/s², do atributo do esquema (D13)
  * @property {string} estado
  * @property {{ x: number, y: number } | null} alvo
  *
@@ -73,7 +75,7 @@ import { criarJogador, passoJogadores } from './jogador.js';
  * @property {(segundos: number) => void} avancar
  * @property {() => Snapshot} estado cópia do estado atual (contrato 1.2)
  * @property {() => Evento[]} eventos cópia dos eventos (contrato 1.3)
- * @property {() => ReadonlyArray<Readonly<Snapshot>>} historico snapshots a 10 Hz, congelados (somente leitura)
+ * @property {() => ReadonlyArray<Readonly<Snapshot>>} historico snapshots a 10 Hz mais o final (fase fim), congelados (somente leitura)
  * @property {() => boolean} terminou
  */
 
@@ -219,6 +221,8 @@ export function criarSimulacao(opcoes) {
         y: a.corpo.y,
         vx: a.corpo.vx,
         vy: a.corpo.vy,
+        velMax: a.esquema.atributos.velMax,
+        aceleracao: a.esquema.atributos.aceleracao,
         estado: a.estado,
         alvo: a.alvo ? { x: a.alvo.x, y: a.alvo.y } : null,
       })),
@@ -240,7 +244,9 @@ export function criarSimulacao(opcoes) {
     passos += 1;
     if (terminou()) fase = 'fim';
     if (passos % PASSOS_POR_IA === 0) decidirAlvos();
-    if (passos % PASSOS_POR_HIST === 0) registrarHistorico();
+    // O snapshot final (fase fim) entra sempre, mesmo fora da grade de 0,1 s (D13);
+    // na grade ele já é o snapshot regular, sem duplicar.
+    if (passos % PASSOS_POR_HIST === 0 || fase === 'fim') registrarHistorico();
   }
 
   /** @param {number} segundos */
@@ -260,7 +266,7 @@ export function criarSimulacao(opcoes) {
     avancar,
     estado: montarSnapshot,
     eventos: () => eventos.map((e) => ({ ...e })),
-    historico: () => historico.slice(),
+    historico: () => Object.freeze(historico.slice()),
     terminou,
   };
 }

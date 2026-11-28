@@ -155,13 +155,63 @@ test('snapshot no formato do contrato 1.2', () => {
   for (const time of ['casa', 'visitante']) for (let n = 1; n <= 11; n++) esperado.push(`${time}-${n}`);
   assert.deepEqual(ids, esperado);
   for (const j of e.jogadores) {
-    assert.deepEqual(Object.keys(j).sort(), ['alvo', 'estado', 'funcao', 'id', 'num', 'time', 'vx', 'vy', 'x', 'y']);
+    assert.deepEqual(Object.keys(j).sort(), ['aceleracao', 'alvo', 'estado', 'funcao', 'id', 'num', 'time', 'velMax', 'vx', 'vy', 'x', 'y']);
     assert.equal(j.id, `${j.time}-${j.num}`);
     assert.ok(ESTADOS.includes(j.estado));
     assert.ok(Number.isFinite(j.x) && Number.isFinite(j.y));
     assert.deepEqual(Object.keys(j.alvo).sort(), ['x', 'y']);
   }
   assert.equal(e.jogadores.filter((j) => j.funcao === 'goleiro').length, 2);
+});
+
+test('snapshot traz velMax e aceleracao dos atributos do esquema (D13)', () => {
+  const casa = criarEsquema('4-3-3');
+  casa.jogadores[6].atributos.velMax = 9.1;
+  casa.jogadores[6].atributos.aceleracao = 4.2;
+  const visitante = retranca541();
+  const sim = nova({ casa, visitante });
+  rodar(sim, 30);
+  const e = sim.estado();
+  for (const [time, esq] of [['casa', casa], ['visitante', visitante]]) {
+    for (const j of esq.jogadores) {
+      const s = e.jogadores.find((x) => x.id === `${time}-${j.id}`);
+      assert.equal(s.velMax, j.atributos.velMax);
+      assert.equal(s.aceleracao, j.atributos.aceleracao);
+    }
+  }
+  assert.equal(e.jogadores[6].velMax, 9.1);
+  assert.equal(e.jogadores[6].aceleracao, 4.2);
+  assert.deepEqual(sim.historico().at(-1).jogadores.map((j) => j.velMax), e.jogadores.map((j) => j.velMax));
+});
+
+test('historico() e somente leitura: lista e snapshots congelados; eventos() devolve copias (D13)', () => {
+  const sim = rodar(nova(), 60);
+  const h = sim.historico();
+  assert.ok(Object.isFrozen(h));
+  assert.throws(() => h.push(null), TypeError);
+  assert.ok(Object.isFrozen(h[1]) && Object.isFrozen(h[1].bola) && Object.isFrozen(h[1].jogadores[0].alvo));
+  assert.throws(() => { h[1].jogadores[0].velMax = 1; }, TypeError);
+  assert.throws(() => { h[1].placar.casa = 9; }, TypeError);
+  const antes = JSON.stringify(sim.historico());
+  rodar(sim, 60);
+  assert.equal(JSON.stringify(sim.historico().slice(0, h.length)), antes);
+});
+
+test('snapshot final entra no historico fora da grade de 0,1 s, sem duplicar (D13)', () => {
+  const sim = nova({ duracao: 2.05 });
+  sim.avancar(10);
+  const h = sim.historico();
+  assert.equal(sim.terminou(), true);
+  assert.equal(h.length, 22); // t = 0 ... 2.0 (21) + final
+  assert.equal(h.at(-1).fase, 'fim');
+  assert.deepEqual(h.at(-1), sim.estado());
+  assert.ok(h.at(-1).t >= 2.05 && h.at(-1).t < 2.05 + DT);
+  assert.equal(h.filter((s) => s.fase === 'fim').length, 1);
+  assert.ok(h.slice(0, -1).every((s) => s.fase === 'jogo'));
+  const antes = JSON.stringify(sim.historico());
+  sim.passo();
+  sim.avancar(5);
+  assert.equal(JSON.stringify(sim.historico()), antes);
 });
 
 test('jogadores vem em ordem de id mesmo com o esquema embaralhado', () => {
