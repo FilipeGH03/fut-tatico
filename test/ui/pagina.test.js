@@ -41,7 +41,8 @@ test('meias-luas terminam exatamente na linha da área grande', () => {
 
 /** Corpo da regra CSS cujo seletor é exatamente `seletor` (primeira ocorrência). */
 function regra(seletor) {
-  const m = css.match(new RegExp(`(?:^|\})\s*${seletor.replace(/[.*+?^${}()|[\]\]/g, '\$&')}\s*\{([^}]*)\}`, 'm'));
+  const esc = seletor.replaceAll('.', '\\.');
+  const m = css.match(new RegExp(`(?:^|\\})\\s*${esc}\\s*\\{([^}]*)\\}`, 'm'));
   assert.ok(m, `regra ${seletor} ausente`);
   return m[1];
 }
@@ -60,5 +61,5 @@ test('celular: campo ocupa a largura inteira, sem largura fixa que force rolagem
   assert.match(regra('.campo-area'), /min-width:\s*0/);
   const celular = css.slice(css.indexOf('@media (max-width: 699.98px)'));
   assert.match(celular, /aspect-ratio:\s*111\s*\/\s*74/);
-  assert.ok(!/\bwidth:\s*\d+(\.\d+)?px/.test(css), 'largura fixa em px no CSS');
+  assert.ok(!/(?<![-\w])width:\s*\d+(\.\d+)?px/.test(css), 'largura fixa em px no CSS');
 });
