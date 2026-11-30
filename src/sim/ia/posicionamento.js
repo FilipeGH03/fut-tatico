@@ -14,15 +14,17 @@ import { limitar } from '../../nucleo/util.js';
  * - antes de alguém ter a bola (saída) → `transicao`.
  *
  * Posição-alvo (no referencial normalizado do time, atacando para a direita):
- * 1. foto da fase (`posicoes[fase]`); na defesa a foto desenhada é a base (D14):
- *    `alturaLinha` não desloca o bloco;
+ * 1. foto da fase (`posicoes[fase]`); na defesa a foto desenhada é a base (D14,
+ *    D16): `alturaLinha` não desloca o bloco;
  * 2. largura: a abertura em y em torno do meio (0,5) é multiplicada por
  *    {@link fatorLargura} (largura 0,5 = foto como desenhada);
  * 3. deslize: o alvo anda a fração `compactacao · DESLIZE` do caminho até a bola,
  *    em x e em y (o bloco segue a bola e encolhe em volta dela);
- * 4. teto da linha (só na defesa, D14): ninguém da linha defensiva passa de
- *    {@link xLinha} = `alturaLinha` (`alturaLinha · 105 m` do próprio gol); a
- *    linha acompanha a bola a partir da foto, mas não sobe além do teto;
+ * 4. teto do deslize da linha (só na defesa, D16): `alturaLinha` limita só o
+ *    quanto a linha defensiva sobe deslizando para a bola,
+ *    `x = min(x_deslizado, max(foto.x, xLinha))` com {@link xLinha} =
+ *    `alturaLinha` (`alturaLinha · 105 m` do próprio gol). A linha desenhada
+ *    nunca é puxada para trás pelo teto (alturaLinha 0 não põe a linha no gol);
  * 5. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
  *
  * O goleiro só usa os passos 1, 3 e 5 (a posição dele de verdade entra com B9).
@@ -102,12 +104,25 @@ export function fatorLargura(largura) {
 }
 
 /**
- * Teto (x normalizado, atacando para a direita) da linha defensiva na defesa
- * para o parâmetro `alturaLinha` (0-1): `alturaLinha · 105 m` do próprio gol (D14).
+ * Teto (x normalizado, atacando para a direita) do deslize da linha defensiva
+ * na defesa para o parâmetro `alturaLinha` (0-1): `alturaLinha · 105 m` do
+ * próprio gol. Vale só para o deslize: o teto efetivo de cada jogador é
+ * {@link tetoLinha} (D16).
  * @param {number} alturaLinha
  */
 export function xLinha(alturaLinha) {
   return limitar(alturaLinha, 0, 1);
+}
+
+/**
+ * Teto efetivo (x normalizado) de um jogador da linha defensiva na defesa (D16):
+ * o maior entre a foto de defesa e {@link xLinha}. O deslize para a bola não
+ * passa dele, e a foto desenhada nunca é puxada para trás.
+ * @param {number} fotoX x da foto de defesa (0-1)
+ * @param {number} alturaLinha
+ */
+export function tetoLinha(fotoX, alturaLinha) {
+  return Math.max(fotoX, xLinha(alturaLinha));
 }
 
 /**
@@ -143,7 +158,6 @@ export function alvosDoTime(esquema, time, fase, bola) {
   );
 
   const linha = linhaDefensiva(esquema);
-  const xL = xLinha(alturaLinha);
 
   /** @type {Map<number, Ponto>} */
   const alvos = new Map();
@@ -159,7 +173,7 @@ export function alvosDoTime(esquema, time, fase, bola) {
       x = limitar(x, 0, AREA.xMax);
       y = limitar(y, AREA.yMin, AREA.yMax);
     } else {
-      if (fase === 'defesa' && linha.has(j.id)) x = Math.min(x, xL);
+      if (fase === 'defesa' && linha.has(j.id)) x = Math.min(x, tetoLinha(foto.x, alturaLinha));
       x = limitar(x, 0, 1);
       y = limitar(y, 0, 1);
     }

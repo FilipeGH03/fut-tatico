@@ -8,6 +8,7 @@ import {
   criarMemoriaFases,
   faseDoTime,
   linhaDefensiva,
+  tetoLinha,
   xLinha,
 } from '../../src/sim/ia/posicionamento.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
@@ -115,37 +116,52 @@ test('largura: muda a abertura em y; 0,5 deixa a foto como desenhada', () => {
   assert.ok(comBola(0.2) < comBola(0.9));
 });
 
-test('altura da linha (D14): na defesa a linha (zagueiros e laterais) nunca passa do teto alturaLinha · 105 m', () => {
+// Linha esperada na defesa pela D16, em x normalizado do próprio time:
+// min(x_deslizado, max(foto.x, alturaLinha)).
+function linhaD16(fotoX, alturaLinha, k, bolaX) {
+  const deslizado = fotoX + k * (bolaX - fotoX);
+  return Math.min(deslizado, Math.max(fotoX, alturaLinha));
+}
+
+test('altura da linha (D16): na defesa a linha (zagueiros e laterais) so tem o deslize limitado: x = min(deslizado, max(foto.x, alturaLinha · 105 m))', () => {
   const rnd = criarAleatorio(11);
+  const k = 0.7 * DESLIZE;
   for (const formacao of FORMACOES) {
     for (const alturaLinha of [0, 0.15, 0.3, 0.55, 0.72, 1]) {
       const e = esquemaCom(formacao, { alturaLinha, compactacao: 0.7 });
       const linha = linhaDefensiva(e);
-      const teto = alturaLinha * L;
-      assert.ok(Math.abs(xLinha(alturaLinha) * L - teto) < EPS);
+      assert.ok(Math.abs(xLinha(alturaLinha) * L - alturaLinha * L) < EPS);
+      for (const j of e.jogadores) {
+        if (!linha.has(j.id)) continue;
+        assert.equal(tetoLinha(j.posicoes.defesa.x, alturaLinha), Math.max(j.posicoes.defesa.x, alturaLinha));
+      }
       for (let n = 0; n < 50; n++) {
         const bola = { x: rnd.entre(0, L), y: rnd.entre(0, W) };
         const casa = alvosDoTime(e, 'casa', 'defesa', bola);
         const vis = alvosDoTime(e, 'visitante', 'defesa', { x: L - bola.x, y: W - bola.y });
-        for (const id of linha) {
-          assert.ok(casa.get(id).x <= teto + EPS, `${formacao} a=${alturaLinha} casa-${id} x=${casa.get(id).x} > ${teto}`);
-          assert.ok(vis.get(id).x >= L - teto - EPS, `${formacao} a=${alturaLinha} visitante-${id} passou do teto`);
+        for (const j of e.jogadores) {
+          if (!linha.has(j.id)) continue;
+          const foto = j.posicoes.defesa.x;
+          const teto = Math.max(foto, alturaLinha) * L;
+          const esperado = linhaD16(foto, alturaLinha, k, bola.x / L) * L;
+          const msg = `${formacao} a=${alturaLinha} ${j.id} bola ${bola.x}`;
+          assert.ok(Math.abs(casa.get(j.id).x - esperado) < 1e-9, `casa ${msg}: ${casa.get(j.id).x} != ${esperado}`);
+          assert.ok(Math.abs(L - vis.get(j.id).x - esperado) < 1e-9, `visitante ${msg}`);
+          assert.ok(casa.get(j.id).x <= teto + EPS, `casa ${msg} passou do teto`);
+          assert.ok(vis.get(j.id).x >= L - teto - EPS, `visitante ${msg} passou do teto`);
         }
       }
-      // Bola no campo adversário: a linha é a foto deslizada, cortada no teto.
-      const bola = { x: 100, y: 34 };
-      const frente = alvosDoTime(e, 'casa', 'defesa', bola);
-      const k = 0.7 * DESLIZE;
+      // Bola à frente da linha: o teto nunca puxa ninguém para trás da foto desenhada.
+      const frente = alvosDoTime(e, 'casa', 'defesa', { x: 100, y: 34 });
       for (const j of e.jogadores) {
         if (!linha.has(j.id)) continue;
-        const deslizado = (j.posicoes.defesa.x + k * (bola.x / L - j.posicoes.defesa.x)) * L;
-        assert.ok(Math.abs(frente.get(j.id).x - Math.min(deslizado, teto)) < 1e-9, `${formacao} a=${alturaLinha} ${j.id}`);
+        assert.ok(frente.get(j.id).x >= j.posicoes.defesa.x * L - EPS, `${formacao} a=${alturaLinha} ${j.id} puxado para tras`);
       }
     }
   }
 });
 
-test('altura da linha (D14): 4-4-2 padrao com a bola no proprio campo fica perto da linha desenhada; bola avancada nao passa do teto', () => {
+test('altura da linha (D16): 4-4-2 padrao com a bola no proprio campo fica perto da linha desenhada; bola avancada so desliza ate max(foto, teto)', () => {
   const e = criarEsquema('4-4-2');
   const linha = [...linhaDefensiva(e)];
   assert.equal(linha.length, 4);
@@ -162,35 +178,49 @@ test('altura da linha (D14): 4-4-2 padrao com a bola no proprio campo fica perto
       }
     }
   }
-  // Bola avançada com teto baixo: a linha segura no teto.
-  for (const alturaLinha of [0.15, 0.2, 0.25]) {
+  // Bola avançada com teto baixo (fotos da linha em 0,12 e 0,18): quem está abaixo
+  // do teto sobe até ele; quem está acima fica na foto, nem atrás nem à frente.
+  for (const alturaLinha of [0, 0.15, 0.2]) {
     const baixa = esquemaCom('4-4-2', { alturaLinha });
-    for (const bx of [70, 85, 100]) {
+    for (const bx of [85, 100]) {
       const a = alvosDoTime(baixa, 'casa', 'defesa', { x: bx, y: 34 });
-      for (const id of linha) assert.ok(a.get(id).x <= alturaLinha * L + EPS, `a=${alturaLinha} bola ${bx}: ${id} em ${a.get(id).x}`);
-      assert.ok(Math.max(...linha.map((id) => a.get(id).x)) > alturaLinha * L - EPS, 'ninguem encosta no teto');
+      for (const id of linha) {
+        const foto = baixa.jogadores[id - 1].posicoes.defesa.x;
+        const esperado = Math.max(foto, alturaLinha) * L;
+        assert.ok(Math.abs(a.get(id).x - esperado) < 1e-9, `a=${alturaLinha} bola ${bx}: ${id} em ${a.get(id).x}, esperado ${esperado}`);
+      }
     }
   }
+  // alturaLinha 0 não põe a linha no gol: a média fica na linha desenhada.
+  const zero = esquemaCom('4-4-2', { alturaLinha: 0 });
+  const a0 = alvosDoTime(zero, 'casa', 'defesa', { x: 90, y: 34 });
+  assert.ok(Math.abs(media(a0, (p) => p.x) - desenhada) < 1e-9);
 });
 
-test('altura da linha (D14): nao reposiciona o bloco desenhado; abaixo do teto nada muda, e so a linha e cortada', () => {
+test('altura da linha (D16): nao reposiciona o bloco desenhado; sem deslize alturaLinha nao muda nada, com deslize so a linha muda e so em x', () => {
   const bola = { x: 52.5, y: 34 };
   for (const formacao of FORMACOES) {
-    const alto = esquemaCom(formacao, { alturaLinha: 1, compactacao: 0 });
-    const a = alvosDoTime(alto, 'casa', 'defesa', bola);
-    // Com teto alto e compactação 0 o alvo é a foto de defesa (largura 0,5).
-    for (const j of alto.jogadores) {
-      const foto = paraMetros(j.posicoes.defesa, 'casa');
-      assert.ok(Math.hypot(a.get(j.id).x - foto.x, a.get(j.id).y - foto.y) < EPS, `${formacao} ${j.id} saiu da foto`);
+    // Compactação 0 (sem deslize): o alvo é a foto de defesa para qualquer alturaLinha.
+    for (const alturaLinha of [1, 0.05, 0]) {
+      const e = esquemaCom(formacao, { alturaLinha, compactacao: 0 });
+      const a = alvosDoTime(e, 'casa', 'defesa', bola);
+      for (const j of e.jogadores) {
+        const foto = paraMetros(j.posicoes.defesa, 'casa');
+        assert.ok(Math.hypot(a.get(j.id).x - foto.x, a.get(j.id).y - foto.y) < EPS, `${formacao} a=${alturaLinha} ${j.id} saiu da foto`);
+      }
     }
-    // Teto baixo: só a linha defensiva muda, e só em x.
-    const baixo = esquemaCom(formacao, { alturaLinha: 0.05, compactacao: 0 });
+    // Com deslize: teto baixo só corta o avanço da linha defensiva, e só em x.
+    const alto = esquemaCom(formacao, { alturaLinha: 1, compactacao: 0.7 });
+    const baixo = esquemaCom(formacao, { alturaLinha: 0.05, compactacao: 0.7 });
+    const a = alvosDoTime(alto, 'casa', 'defesa', bola);
     const b = alvosDoTime(baixo, 'casa', 'defesa', bola);
     const linha = linhaDefensiva(baixo);
     for (const j of baixo.jogadores) {
       assert.ok(Math.abs(b.get(j.id).y - a.get(j.id).y) < EPS);
-      if (linha.has(j.id)) assert.ok(Math.abs(b.get(j.id).x - Math.min(a.get(j.id).x, 0.05 * L)) < EPS);
-      else assert.ok(Math.abs(b.get(j.id).x - a.get(j.id).x) < EPS, `${formacao} ${j.id} fora da linha mudou`);
+      if (linha.has(j.id)) {
+        const teto = Math.max(j.posicoes.defesa.x, 0.05) * L;
+        assert.ok(Math.abs(b.get(j.id).x - Math.min(a.get(j.id).x, teto)) < EPS, `${formacao} ${j.id}`);
+      } else assert.ok(Math.abs(b.get(j.id).x - a.get(j.id).x) < EPS, `${formacao} ${j.id} fora da linha mudou`);
     }
   }
   // Só na defesa: no ataque e na transição o teto não vale.
@@ -201,7 +231,7 @@ test('altura da linha (D14): nao reposiciona o bloco desenhado; abaixo do teto n
   }
 });
 
-test('altura da linha (D14): mexer em alturaLinha muda a simulacao', () => {
+test('altura da linha (D16): mexer em alturaLinha muda a simulacao', () => {
   const rodar = (alturaLinha) => {
     const casa = criarEsquema('4-4-2');
     casa.time.alturaLinha = alturaLinha;
@@ -212,14 +242,18 @@ test('altura da linha (D14): mexer em alturaLinha muda a simulacao', () => {
   const alta = rodar(0.9);
   const baixa = rodar(0.08);
   assert.notEqual(JSON.stringify(baixa), JSON.stringify(alta));
-  // Com o teto baixo a linha da casa nunca tem alvo de defesa além dele.
+  // Com o teto baixo a linha da casa, defendendo, nunca tem alvo além de max(foto, teto).
   const casa = criarEsquema('4-4-2');
+  casa.time.alturaLinha = 0.08;
   const linha = linhaDefensiva(casa);
   let conferidos = 0;
   for (const s of baixa) {
     for (const j of s.jogadores) {
       if (j.time !== 'casa' || !linha.has(j.num) || j.estado !== 'posicionando' || s.posse !== 'visitante') continue;
-      assert.ok(j.alvo.x <= 0.08 * L + EPS, `${j.id} t=${s.t} alvo ${j.alvo.x}`);
+      const defesa = alvosDoTime(casa, 'casa', 'defesa', s.bola).get(j.num);
+      if (Math.abs(defesa.x - j.alvo.x) > 1e-9 || Math.abs(defesa.y - j.alvo.y) > 1e-9) continue;
+      const teto = Math.max(casa.jogadores[j.num - 1].posicoes.defesa.x, 0.08) * L;
+      assert.ok(j.alvo.x <= teto + EPS, `${j.id} t=${s.t} alvo ${j.alvo.x}`);
       conferidos++;
     }
   }

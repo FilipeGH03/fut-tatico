@@ -34,7 +34,7 @@ import {
  * IA de posicionamento (B5, `ia/posicionamento.js`): a cada passo de IA cada
  * jogador vai para o alvo da fase do time (ataque com a posse, transição por
  * `DURACAO_TRANSICAO` s depois de perder a bola e então defesa), ajustado por
- * largura, deslize em direção à bola e teto da linha defensiva (D14). Marcação,
+ * largura, deslize em direção à bola e teto do deslize da linha defensiva (D16). Marcação,
  * pressão e o jogo com a bola entram com B6 em diante.
  *
  * Domínio, disputa e desarme (B7, `ia/disputa.js`): com a bola solta só o
