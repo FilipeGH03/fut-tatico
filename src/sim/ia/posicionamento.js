@@ -2,7 +2,7 @@
 
 import { CAMPO } from '../../nucleo/campo.js';
 import { deMetros, paraMetros } from '../../nucleo/esquema.js';
-import { limitar } from '../../nucleo/util.js';
+import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
 
 /**
  * IA de posicionamento por fase (B5). Funções puras: quem guarda o estado é a
@@ -153,7 +153,7 @@ export function alvosDoTime(esquema, time, fase, bola) {
   const k = compactacao * DESLIZE;
   const fL = fatorLargura(largura);
   const b = deMetros(
-    { x: limitar(bola.x, 0, CAMPO.comprimento), y: limitar(bola.y, 0, CAMPO.largura) },
+    limitarAoCampoMetros(bola),
     time,
   );
 
@@ -178,7 +178,7 @@ export function alvosDoTime(esquema, time, fase, bola) {
       y = limitar(y, 0, 1);
     }
     const m = paraMetros({ x, y }, time);
-    alvos.set(j.id, { x: limitar(m.x, 0, CAMPO.comprimento), y: limitar(m.y, 0, CAMPO.largura) });
+    alvos.set(j.id, limitarAoCampoMetros(m));
   }
   return alvos;
 }

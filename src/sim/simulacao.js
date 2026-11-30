@@ -3,7 +3,7 @@
 import { criarAleatorio } from '../nucleo/aleatorio.js';
 import { BOLA, CAMPO, JOGADOR, TEMPO } from '../nucleo/campo.js';
 import { paraMetros, validarEsquema } from '../nucleo/esquema.js';
-import { limitar } from '../nucleo/util.js';
+import { limitarAoCampoMetros } from '../nucleo/util.js';
 import { criarBola, passoBola } from './bola.js';
 import { criarJogador, limitarAoCampoComMargem, passoJogadores } from './jogador.js';
 import {
@@ -584,8 +584,7 @@ export function criarNucleoSimulacao(opcoes) {
       iniciarReposicao({
         fase: 'tiro_livre',
         time: oposto(passador.time),
-        x: limitar(receptor.corpo.x, 0, CAMPO.comprimento),
-        y: limitar(receptor.corpo.y, 0, CAMPO.largura),
+        ...limitarAoCampoMetros(receptor.corpo),
       });
     } else {
       passePendente = eventos[eventos.length - 1];

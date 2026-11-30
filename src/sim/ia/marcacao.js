@@ -1,7 +1,7 @@
 // @ts-check
 
 import { CAMPO } from '../../nucleo/campo.js';
-import { limitar } from '../../nucleo/util.js';
+import { limitarAoCampoMetros } from '../../nucleo/util.js';
 
 /**
  * IA de marcação, pressão e cobertura (B6). Funções puras: quem guarda o estado
@@ -91,15 +91,6 @@ export const ALCANCE_PRESSAO_GANHO = 32;
  */
 export function golProprio(time) {
   return { x: time === 'casa' ? 0 : CAMPO.comprimento, y: CAMPO.largura / 2 };
-}
-
-/**
- * O ponto limitado às linhas do campo.
- * @param {Ponto} p m
- * @returns {Ponto}
- */
-function noCampo(p) {
-  return { x: limitar(p.x, 0, CAMPO.comprimento), y: limitar(p.y, 0, CAMPO.largura) };
 }
 
 /**
@@ -262,7 +253,7 @@ export function ordensDefensivas({ esquema, time, jogadores, adversarios, base, 
   );
   if (portador) {
     for (const num of pressionam) {
-      ordens.set(num, { alvo: noCampo(portador), estado: 'pressionando', passagem: true });
+      ordens.set(num, { alvo: limitarAoCampoMetros(portador), estado: 'pressionando', passagem: true });
     }
   }
 
@@ -274,7 +265,7 @@ export function ordensDefensivas({ esquema, time, jogadores, adversarios, base, 
    * @returns {OrdemDefensiva}
    */
   const marcar = (num, marcado) => ({
-    alvo: noCampo(alvoDeMarcacao(/** @type {Posicionado} */ (posicao.get(num)), marcado, gol)),
+    alvo: limitarAoCampoMetros(alvoDeMarcacao(/** @type {Posicionado} */ (posicao.get(num)), marcado, gol)),
     estado: 'marcando',
     passagem: false,
   });
