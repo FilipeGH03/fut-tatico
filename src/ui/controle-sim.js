@@ -33,14 +33,18 @@ const EPS = 1e-9;
 /**
  * @typedef {object} ControleSim
  * @property {() => Simulacao | null} sim simulação atual (`null` = prancheta, sem simulação)
- * @property {() => Snapshot | null} estado snapshot atual ou `null`
+ * @property {() => Snapshot | null} estado snapshot mostrado: o do replay (C7) se houver, senão o ao vivo; `null` sem simulação
  * @property {() => boolean} rodando
  * @property {() => number} velocidade
- * @property {() => void} play cria a simulação se não houver (ou se já terminou) e passa a rodar
+ * @property {() => void} play cria a simulação se não houver (ou se já terminou) e passa a rodar; sai do replay e retoma ao vivo de onde parou
  * @property {() => void} pausa
  * @property {(v: number) => void} definirVelocidade lança se `v` não está em `VELOCIDADES`
  * @property {() => void} reiniciar recria a simulação com a mesma seed, parada em t = 0
  * @property {() => void} parar descarta a simulação (volta à prancheta)
+ * @property {() => boolean} podeRevisar há simulação e ela está parada (pausada ou terminada)
+ * @property {() => ReadonlyArray<Readonly<Snapshot>>} historico snapshots já simulados a 10 Hz (vazio sem simulação)
+ * @property {(indice: number) => Snapshot} revisar mostra o snapshot do histórico naquele índice (replay); só com a simulação parada, senão lança
+ * @property {() => number | null} indiceRevisao índice do histórico em exibição, ou `null` se está ao vivo
  * @property {(dtReal: number) => number} quadro avança pelo tempo real decorrido (s); devolve os passos dados
  */
 
@@ -55,10 +59,21 @@ export function criarControleSim({ criar }) {
   let velocidade = VELOCIDADE_PADRAO;
   /** Tempo simulado (s) ainda não convertido em passos. */
   let acumulador = 0;
+  /** Índice do histórico em exibição (replay); `null` = ao vivo. Só existe com a simulação parada. */
+  let revisao = /** @type {number | null} */ (null);
+
+  const parada = () => sim !== null && !rodando;
 
   return {
     sim: () => sim,
-    estado: () => (sim ? sim.estado() : null),
+    estado: () => {
+      if (!sim) return null;
+      if (revisao !== null) {
+        const h = sim.historico();
+        if (revisao < h.length) return /** @type {Snapshot} */ (h[revisao]);
+      }
+      return sim.estado();
+    },
     rodando: () => rodando,
     velocidade: () => velocidade,
     play() {
@@ -66,6 +81,7 @@ export function criarControleSim({ criar }) {
         sim = criar();
         acumulador = 0;
       }
+      revisao = null;
       rodando = true;
     },
     pausa() {
@@ -78,13 +94,25 @@ export function criarControleSim({ criar }) {
     reiniciar() {
       sim = criar();
       acumulador = 0;
+      revisao = null;
       rodando = false;
     },
     parar() {
       sim = null;
       acumulador = 0;
+      revisao = null;
       rodando = false;
     },
+    podeRevisar: parada,
+    historico: () => (sim ? sim.historico() : []),
+    revisar(indice) {
+      if (!sim || !parada()) throw new Error('O replay só funciona com a simulação pausada ou terminada.');
+      const h = sim.historico();
+      const i = Number.isFinite(indice) ? Math.min(Math.max(Math.round(indice), 0), h.length - 1) : 0;
+      revisao = i;
+      return /** @type {Snapshot} */ (h[i]);
+    },
+    indiceRevisao: () => revisao,
     quadro(dtReal) {
       if (!rodando || !sim) return 0;
       const dt = Number.isFinite(dtReal) ? Math.min(Math.max(dtReal, 0), MAX_QUADRO_S) : 0;
@@ -117,6 +145,17 @@ export function formatarRelogio(t) {
   const mm = Math.floor(total / 60);
   const ss = total % 60;
   return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+
+/**
+ * Texto da linha do tempo do replay (C7): onde a linha está e quanto já foi jogado.
+ * @param {number | null} instante `t` do snapshot em exibição (replay), ou `null` se ao vivo
+ * @param {number} total tempo simulado até agora (s)
+ * @returns {string}
+ */
+export function rotuloReplay(instante, total) {
+  const fim = formatarRelogio(total);
+  return instante === null ? `Ao vivo ${fim}` : `Replay ${formatarRelogio(instante)} de ${fim}`;
 }
 
 /**

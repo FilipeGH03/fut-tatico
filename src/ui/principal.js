@@ -5,12 +5,16 @@ import { desenharCampo } from './desenho-campo.js';
 import { desenharJogadores, desenharZona } from './desenho-jogadores.js';
 import { desenharSetas, desenharSetaEmArrasto } from './desenho-setas.js';
 import { desenharSimulacao } from './desenho-simulacao.js';
+import { desenharOverlaysFundo, desenharOverlaysTopo } from './desenho-overlays.js';
+import { OVERLAYS, alternarOverlay, criarAnalise, criarOverlays, legendaOverlays } from './overlays.js';
+import { criarPainelEstatisticas } from './painel-estatisticas.js';
 import {
   SEED_PADRAO,
   VELOCIDADES,
   criarControleSim,
   formatarRelogio,
   rotuloFase,
+  rotuloReplay,
 } from './controle-sim.js';
 import { criarSimulacao } from '../sim/simulacao.js';
 import { criarPainel } from './painel-jogador.js';
@@ -207,6 +211,23 @@ function lerCoresSimulacao() {
   };
 }
 
+/**
+ * @returns {import('./desenho-overlays.js').CoresOverlays}
+ */
+function lerCoresOverlays() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (/** @type {string} */ nome) => css.getPropertyValue(nome).trim();
+  return {
+    casa: v('--jogador-corpo'),
+    visitante: v('--jogador-visitante'),
+    livre: v('--linha-livre'),
+    bloqueada: v('--linha-bloqueada'),
+    buraco: v('--buraco-cor'),
+    texto: v('--jogador-texto'),
+    borda: v('--jogador-borda'),
+  };
+}
+
 /** @returns {'claro' | 'escuro' | null} */
 function temaSalvo() {
   try {
@@ -249,6 +270,10 @@ export function iniciar() {
   let nomeNoCampo = '';
   /** Estado do modo "setas de passe" (arrasto da seta e seta selecionada); só `passes.js` o altera. */
   let setas = criarSetas();
+  /** Overlays de análise ligados (C8); só `overlays.js` os altera. Valem com a simulação parada. */
+  let overlays = criarOverlays();
+  /** Análise com memória: redesenhar (tamanho, tema) não refaz a conta do mesmo instante. */
+  const analise = criarAnalise();
 
   /**
    * Simulação (play, pausa, velocidade, reiniciar): a partida usa o esquema do time contra o
@@ -264,6 +289,13 @@ export function iniciar() {
       }),
   });
 
+  /** Dados dos overlays no instante mostrado; `null` sem simulação ou com ela rodando. */
+  const dadosOverlays = () => {
+    const sim = controle.sim();
+    const estado = controle.estado();
+    return sim && estado && controle.podeRevisar() ? analise.overlays(sim, estado, overlays) : null;
+  };
+
   const redesenhar = () => {
     const caixa = area.getBoundingClientRect();
     if (caixa.width < 1 || caixa.height < 1) return;
@@ -278,7 +310,12 @@ export function iniciar() {
     desenharCampo(ctx, vista, lerCores());
     const simulado = controle.estado();
     if (simulado) {
+      // Overlays só com a simulação parada (pausada, terminada ou em replay): o instante mostrado.
+      const dados = dadosOverlays();
+      const coresOverlays = lerCoresOverlays();
+      if (dados) desenharOverlaysFundo(ctx, vista, simulado, dados, coresOverlays);
       desenharSimulacao(ctx, vista, simulado, lerCoresSimulacao());
+      if (dados) desenharOverlaysTopo(ctx, vista, dados, coresOverlays);
       return;
     }
     const zona = zonaDoJogador(editor.esquema, editor.fase, editor.selecionado);
@@ -519,6 +556,12 @@ export function iniciar() {
   const placarVisitante = porId('placar-visitante');
   const placarRelogio = porId('placar-relogio');
   const placarFase = porId('placar-fase');
+  const replay = porId('replay');
+  const linhaTempo = /** @type {HTMLInputElement} */ (porId('replay-linha'));
+  const replayTempo = porId('replay-tempo');
+  const legenda = porId('overlay-legenda');
+  const painelEstatisticas = criarPainelEstatisticas(porId('estatisticas-corpo'));
+  const botoesOverlay = OVERLAYS.map((o) => ({ ...o, el: /** @type {HTMLButtonElement} */ (porId(o.botao)) }));
 
   function atualizarSimulacao() {
     const rodando = controle.rodando();
@@ -533,7 +576,72 @@ export function iniciar() {
     placarVisitante.textContent = String(e ? e.placar.visitante : 0);
     placarRelogio.textContent = formatarRelogio(e ? e.t : 0);
     placarFase.textContent = e ? rotuloFase(e.fase) : '';
+    atualizarReplay();
+    atualizarAnalise();
   }
+
+  /** Botões e legenda dos overlays e estatísticas do rodapé (rodando: estatísticas a cada segundo simulado). */
+  function atualizarAnalise() {
+    const sim = controle.sim();
+    const parada = controle.podeRevisar();
+    for (const b of botoesOverlay) {
+      b.el.disabled = !parada;
+      b.el.setAttribute('aria-pressed', String(overlays[b.id]));
+    }
+    const estado = controle.estado();
+    const textos = sim ? legendaOverlays(overlays, dadosOverlays(), parada) : [];
+    const assinatura = textos.join('\n');
+    if (assinatura !== legendaAtual) {
+      legendaAtual = assinatura;
+      legenda.hidden = textos.length === 0;
+      legenda.replaceChildren(
+        ...textos.map((t) => {
+          const p = document.createElement('p');
+          p.textContent = t;
+          return p;
+        }),
+      );
+    }
+    painelEstatisticas.atualizar(sim && estado ? analise.estatisticas(sim, estado, !parada) : null);
+  }
+  let legendaAtual = '';
+  for (const b of botoesOverlay) {
+    b.el.addEventListener('click', () => {
+      overlays = alternarOverlay(overlays, b.id);
+      atualizarAnalise();
+      redesenhar();
+    });
+  }
+
+  /** Linha do tempo: aparece com a simulação e só se mexe com ela parada (pausada ou terminada). */
+  function atualizarReplay() {
+    const sim = controle.sim();
+    replay.hidden = sim === null;
+    if (sim === null) return;
+    if (!controle.podeRevisar()) {
+      // Rodando: a linha fica travada e só o relógio anda (o histórico é lido quando parar).
+      linhaTempo.disabled = true;
+      replayTempo.textContent = rotuloReplay(null, sim.estado().t);
+      return;
+    }
+    const historico = controle.historico();
+    const ultimo = historico.length - 1;
+    const indice = controle.indiceRevisao();
+    const instante = indice === null ? null : (historico[indice]?.t ?? null);
+    linhaTempo.max = String(Math.max(ultimo, 0));
+    linhaTempo.value = String(indice ?? Math.max(ultimo, 0));
+    linhaTempo.disabled = false;
+    const texto = rotuloReplay(instante, sim.estado().t);
+    replayTempo.textContent = texto;
+    linhaTempo.setAttribute('aria-valuetext', texto);
+  }
+  // Arrastar a linha do tempo mostra o snapshot do histórico daquele instante; Play retoma ao vivo.
+  linhaTempo.addEventListener('input', () => {
+    if (!controle.podeRevisar()) return;
+    controle.revisar(Number(linhaTempo.value));
+    atualizarSimulacao();
+    redesenhar();
+  });
 
   let quadroId = 0;
   /** @type {number | null} */

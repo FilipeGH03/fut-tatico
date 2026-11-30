@@ -33,6 +33,9 @@
   --bola-corpo: #ffffff;
   --bola-borda: #111827;
   --bola-sombra: #000000;
+  --linha-livre: #86efac;
+  --linha-bloqueada: #fecaca;
+  --buraco-cor: #fb923c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -69,6 +72,9 @@
     --bola-corpo: #ffffff;
     --bola-borda: #111827;
     --bola-sombra: #000000;
+    --linha-livre: #4ade80;
+    --linha-bloqueada: #f87171;
+    --buraco-cor: #fb923c;
   }
 }
 
@@ -105,6 +111,9 @@
   --bola-corpo: #ffffff;
   --bola-borda: #111827;
   --bola-sombra: #000000;
+  --linha-livre: #4ade80;
+  --linha-bloqueada: #f87171;
+  --buraco-cor: #fb923c;
 }
 
 *,
@@ -405,6 +414,35 @@ button.ativo {
   display: none;
 }
 
+/* Linha do tempo do replay (C7) */
+
+.replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.4rem 0.9rem;
+  background: var(--superficie);
+  border-top: 1px solid var(--borda);
+}
+
+.replay[hidden] {
+  display: none;
+}
+
+.replay input[type="range"] {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 2rem;
+  accent-color: var(--destaque);
+}
+
+.replay-tempo {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* Rodapé */
 
 .rodape {
@@ -424,6 +462,54 @@ button.ativo {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+
+.overlay-legenda {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+}
+
+.overlay-legenda[hidden] {
+  display: none;
+}
+
+.overlay-legenda p {
+  margin: 0;
+}
+
+.estatisticas-corpo {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.estat-tabela {
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.estat-tabela th,
+.estat-tabela td {
+  padding: 0.1rem 0.6rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.estat-tabela th {
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+
+.estat-tabela th:first-child,
+.estat-tabela tbody th {
+  text-align: left;
+}
+
+.estat-tabela tbody th {
+  color: var(--texto);
 }
 
 /* Celular: o painel lateral vira uma gaveta embaixo do campo (abaixo de 700 px) */
