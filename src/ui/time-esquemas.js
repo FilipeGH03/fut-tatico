@@ -21,7 +21,7 @@ import { limitar01 } from '../nucleo/util.js';
  * @type {ReadonlyArray<{ campo: CampoTime, rotulo: string, dica: string }>}
  */
 export const PARAMETROS_TIME = Object.freeze([
-  { campo: 'alturaLinha', rotulo: 'Altura da linha', dica: 'Até onde a linha defensiva sobe (teto, 0 = no próprio gol, 1 = no gol adversário).' },
+  { campo: 'alturaLinha', rotulo: 'Altura da linha', dica: 'Limita só o quanto a linha defensiva sobe além da posição desenhada ao seguir a bola (0 = não sobe além da posição desenhada, 1 = pode subir até o gol adversário).' },
   { campo: 'compactacao', rotulo: 'Compactação', dica: 'Quanto o bloco se aproxima da bola.' },
   { campo: 'largura', rotulo: 'Largura', dica: 'Quanto o time se abre pelos lados.' },
   { campo: 'pressao', rotulo: 'Pressão', dica: 'Quão cedo o time vai buscar a bola.' },
