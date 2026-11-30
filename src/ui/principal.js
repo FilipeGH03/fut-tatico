@@ -11,6 +11,7 @@ import {
   criarControleSim,
   formatarRelogio,
   rotuloFase,
+  rotuloReplay,
 } from './controle-sim.js';
 import { criarSimulacao } from '../sim/simulacao.js';
 import { criarPainel } from './painel-jogador.js';
@@ -519,6 +520,9 @@ export function iniciar() {
   const placarVisitante = porId('placar-visitante');
   const placarRelogio = porId('placar-relogio');
   const placarFase = porId('placar-fase');
+  const replay = porId('replay');
+  const linhaTempo = /** @type {HTMLInputElement} */ (porId('replay-linha'));
+  const replayTempo = porId('replay-tempo');
 
   function atualizarSimulacao() {
     const rodando = controle.rodando();
@@ -533,7 +537,38 @@ export function iniciar() {
     placarVisitante.textContent = String(e ? e.placar.visitante : 0);
     placarRelogio.textContent = formatarRelogio(e ? e.t : 0);
     placarFase.textContent = e ? rotuloFase(e.fase) : '';
+    atualizarReplay();
   }
+
+  /** Linha do tempo: aparece com a simulação e só se mexe com ela parada (pausada ou terminada). */
+  function atualizarReplay() {
+    const sim = controle.sim();
+    replay.hidden = sim === null;
+    if (sim === null) return;
+    if (!controle.podeRevisar()) {
+      // Rodando: a linha fica travada e só o relógio anda (o histórico é lido quando parar).
+      linhaTempo.disabled = true;
+      replayTempo.textContent = rotuloReplay(null, sim.estado().t);
+      return;
+    }
+    const historico = controle.historico();
+    const ultimo = historico.length - 1;
+    const indice = controle.indiceRevisao();
+    const instante = indice === null ? null : (historico[indice]?.t ?? null);
+    linhaTempo.max = String(Math.max(ultimo, 0));
+    linhaTempo.value = String(indice ?? Math.max(ultimo, 0));
+    linhaTempo.disabled = false;
+    const texto = rotuloReplay(instante, sim.estado().t);
+    replayTempo.textContent = texto;
+    linhaTempo.setAttribute('aria-valuetext', texto);
+  }
+  // Arrastar a linha do tempo mostra o snapshot do histórico daquele instante; Play retoma ao vivo.
+  linhaTempo.addEventListener('input', () => {
+    if (!controle.podeRevisar()) return;
+    controle.revisar(Number(linhaTempo.value));
+    atualizarSimulacao();
+    redesenhar();
+  });
 
   let quadroId = 0;
   /** @type {number | null} */

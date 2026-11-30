@@ -405,6 +405,35 @@ button.ativo {
   display: none;
 }
 
+/* Linha do tempo do replay (C7) */
+
+.replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.4rem 0.9rem;
+  background: var(--superficie);
+  border-top: 1px solid var(--borda);
+}
+
+.replay[hidden] {
+  display: none;
+}
+
+.replay input[type="range"] {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 2rem;
+  accent-color: var(--destaque);
+}
+
+.replay-tempo {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* Rodapé */
 
 .rodape {

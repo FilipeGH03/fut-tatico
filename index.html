@@ -108,6 +108,12 @@
     </aside>
   </main>
 
+  <section id="replay" class="replay" aria-label="Replay" hidden>
+    <label for="replay-linha" class="rotulo-texto">Linha do tempo</label>
+    <input type="range" id="replay-linha" min="0" max="0" step="1" value="0" disabled title="Pause ou termine a partida e arraste para rever um instante; Play retoma ao vivo">
+    <span id="replay-tempo" class="replay-tempo" role="status"></span>
+  </section>
+
   <footer class="rodape">
     <div class="rodape-grupo" role="group" aria-label="Overlays">
       <span class="rotulo-texto">Overlays</span>
