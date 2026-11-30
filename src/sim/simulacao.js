@@ -15,6 +15,7 @@ import {
   tentarDesarme,
   tentarDominio,
 } from './ia/disputa.js';
+import { ordensDefensivas } from './ia/marcacao.js';
 import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime } from './ia/posicionamento.js';
 import {
   PAUSA_GOL,
@@ -34,8 +35,16 @@ import {
  * IA de posicionamento (B5, `ia/posicionamento.js`): a cada passo de IA cada
  * jogador vai para o alvo da fase do time (ataque com a posse, transição por
  * `DURACAO_TRANSICAO` s depois de perder a bola e então defesa), ajustado por
- * largura, deslize em direção à bola e teto do deslize da linha defensiva (D16). Marcação,
- * pressão e o jogo com a bola entram com B6 em diante.
+ * largura, deslize em direção à bola e teto do deslize da linha defensiva (D16). O jogo
+ * com a bola entra com B8 em diante.
+ *
+ * Marcação, pressão e cobertura (B6, `ia/marcacao.js`): no time que defende (o
+ * adversário teve a bola por último), com um adversário dominando a bola em jogo
+ * o jogador de linha mais próximo dele pressiona (os dois mais próximos com
+ * `pressao` ≥ 0,7; `estado = "pressionando"`, sem frenagem, D12); quem cobre um
+ * pressionador ocupa a vaga dele (`"cobrindo"`); os demais marcam por zona ou
+ * individualmente pelo lado do gol (`"marcando"`) ou posicionam. Disputa da bola
+ * solta e reposição vêm antes de tudo isso.
  *
  * Domínio, disputa e desarme (B7, `ia/disputa.js`): com a bola solta só o
  * jogador de linha mais próximo de cada time vai nela (`estado = "disputando"`,
@@ -491,6 +500,11 @@ export function criarNucleoSimulacao(opcoes) {
     // Quem perdeu a bola não a retoma nem desarma de volta na hora.
     proximoDesarme.set(portador.id, t + INTERVALO_DESARME);
     dominar(de, true);
+    // A bola vai com quem desarmou já neste passo (ele está a até 1,2 m dela, fora do raio de controle).
+    bola.x = de.corpo.x;
+    bola.y = de.corpo.y;
+    bola.vx = de.corpo.vx;
+    bola.vy = de.corpo.vy;
     proximaTentativa.set(portador.id, t + INTERVALO_TENTATIVA);
   }
 
@@ -587,6 +601,35 @@ export function criarNucleoSimulacao(opcoes) {
     chutePendente = eventos[eventos.length - 1];
   }
 
+  /**
+   * Ordens de pressão, cobertura e marcação (B6) do time, se ele defende (o
+   * adversário teve a bola por último). Ficam de fora quem disputa a bola solta,
+   * quem repõe e o dono da bola.
+   * @param {Time} time
+   * @param {Map<number, { x: number, y: number }>} base alvos de posicionamento do time
+   * @param {Record<Time, string | null>} perseguidores
+   */
+  function ordensDoTime(time, base, perseguidores) {
+    if (memoriaFases.ultimaPosse !== oposto(time)) return new Map();
+    const doTime = atletas.filter((a) => a.time === time);
+    const ocupados = new Set(
+      doTime
+        .filter((a) => a.id === perseguidores[time] || a.id === dono || (pausa !== null && pausa.cobrador === a))
+        .map((a) => a.num),
+    );
+    const dePosicao = (/** @type {Atleta} */ a) => ({ num: a.num, x: a.corpo.x, y: a.corpo.y });
+    const portadorAtleta = dono !== null && !pausa && fase === 'jogo' ? atleta(dono) : null;
+    return ordensDefensivas({
+      esquema: esquemas[time],
+      time,
+      jogadores: doTime.map(dePosicao),
+      adversarios: atletas.filter((a) => a.time !== time).map(dePosicao),
+      base,
+      portador: portadorAtleta && portadorAtleta.time !== time ? dePosicao(portadorAtleta) : null,
+      ocupados,
+    });
+  }
+
   /** IA de posicionamento: cada jogador vai para o alvo da fase do time. */
   function decidirAlvos() {
     const t = passos / TEMPO.fisicaHz;
@@ -607,6 +650,10 @@ export function criarNucleoSimulacao(opcoes) {
           bola,
         )
       : { casa: null, visitante: null };
+    const ordens = {
+      casa: ordensDoTime('casa', alvos.casa, perseguidores),
+      visitante: ordensDoTime('visitante', alvos.visitante, perseguidores),
+    };
     for (const a of atletas) {
       a.passagem = false;
       if (pausa && pausa.cobrador === a) {
@@ -619,6 +666,13 @@ export function criarNucleoSimulacao(opcoes) {
         a.alvo = pontoDeInterceptacao(a.corpo, bola);
         a.estado = 'disputando';
         a.passagem = true;
+        continue;
+      }
+      const ordem = ordens[a.time].get(a.num);
+      if (ordem) {
+        a.alvo = { x: ordem.alvo.x, y: ordem.alvo.y };
+        a.estado = ordem.estado;
+        a.passagem = ordem.passagem;
         continue;
       }
       const alvo = /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));

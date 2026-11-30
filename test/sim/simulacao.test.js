@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { criarSimulacao, DT, IA_HZ, HIST_HZ } from '../../src/sim/simulacao.js';
+import { criarNucleoSimulacao, criarSimulacao, DT, IA_HZ, HIST_HZ } from '../../src/sim/simulacao.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
@@ -247,17 +247,35 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento
 });
 
 test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', () => {
-  const sim = nova();
+  // Com marcação e pressão (B6) a partida não para: depois de 60 s de jogo a bola
+  // fica parada no alto (ninguém domina) por 15 s e todos os alvos se assentam.
+  const { sim, interno } = criarNucleoSimulacao({
+    casa: criarEsquema('4-3-3'),
+    visitante: retranca541(),
+    cenario: 'partida',
+    seed: 42,
+    duracao: 300,
+  });
   sim.avancar(60);
-  const e = sim.estado();
-  for (const j of e.jogadores) {
-    // Quem tem a bola ou vai nela (B7) está fora da foto da fase; quem tem o alvo colado no portador é barrado pelo corpo dele.
-    if (j.estado === 'com_bola' || j.estado === 'disputando') continue;
-    const dono = e.jogadores.find((x) => x.id === e.bola.dono);
-    if (dono && Math.hypot(j.alvo.x - dono.x, j.alvo.y - dono.y) < 3) continue;
-    assert.ok(Math.hypot(j.x - j.alvo.x, j.y - j.alvo.y) < 0.5, `${j.id} longe do alvo`);
-    assert.ok(j.x >= 0 && j.x <= CAMPO.comprimento && j.y >= 0 && j.y <= CAMPO.largura);
+  for (let i = 0; i < 15 * 60; i++) {
+    const dono = sim.estado().bola.dono;
+    if (dono) interno.registrarChute({ de: dono, xDest: 60, yDest: 30 });
+    Object.assign(interno.bola, { x: 60, y: 30, z: 3, vx: 0, vy: 0, vz: 0 });
+    sim.passo();
   }
+  const e = sim.estado();
+  assert.equal(e.fase, 'jogo');
+  let conferidos = 0;
+  for (const j of e.jogadores) {
+    // Quem vai na bola (B7) fica embaixo dela, disputando o lugar com o adversário;
+    // quem tem o alvo a menos de 3 m da bola marca ou espera no meio dessa disputa.
+    if (j.estado === 'disputando' || Math.hypot(j.alvo.x - e.bola.x, j.alvo.y - e.bola.y) < 3) continue;
+    assert.ok(Math.hypot(j.x - j.alvo.x, j.y - j.alvo.y) < 0.5, `${j.id} (${j.estado}) longe do alvo`);
+    assert.ok(j.x >= 0 && j.x <= CAMPO.comprimento && j.y >= 0 && j.y <= CAMPO.largura);
+    conferidos++;
+  }
+  assert.ok(conferidos >= 18);
+  assert.ok(e.jogadores.some((j) => j.estado === 'marcando'), 'alguem marcando');
 });
 
 test('invariantes do movimento: velMax e distancia minima entre jogadores', () => {

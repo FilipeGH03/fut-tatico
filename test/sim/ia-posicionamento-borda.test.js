@@ -68,7 +68,8 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
     for (const lado of ['casa', 'visitante']) {
       const opcoes = FASES.map((f) => alvosDoTime(esquemas[lado], lado, f, s.bola));
       for (const j of s.jogadores) {
-        if (j.time !== lado || ['reposicao', 'com_bola', 'disputando'].includes(j.estado)) continue;
+        // Marcação, pressão e cobertura (B6) trocam o alvo do posicionamento.
+        if (j.time !== lado || ['reposicao', 'com_bola', 'disputando', 'marcando', 'pressionando', 'cobrindo'].includes(j.estado)) continue;
         // O alvo foi decidido com a bola de até 0,1 s atrás: tolera o deslize de 1 tick.
         const perto = opcoes.some((o) => Math.hypot(o.get(j.num).x - j.alvo.x, o.get(j.num).y - j.alvo.y) < 3);
         assert.ok(perto, `${j.id} t=${s.t} alvo ${j.alvo.x},${j.alvo.y} nao bate com nenhuma fase`);
