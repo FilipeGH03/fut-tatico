@@ -232,7 +232,7 @@ function km(metros) {
 
 /**
  * Linhas do painel de estatísticas do rodapé, já em texto. Passes certos mostram também
- * o total (`certos/total`); a distância é a soma dos 11 jogadores.
+ * o total (`certos/total`); sem nenhuma posse medida ainda a posse mostra `—`, não 0%/0%; a distância é a soma dos 11 jogadores.
  *
  * @param {ReturnType<typeof estatisticas> | null} est
  * @returns {{ time: string, celulas: string[] }[]} vazio sem partida
@@ -243,9 +243,10 @@ export function linhasEstatisticas(est) {
     const s = est[lado];
     const total = s.passesCertos + s.passesErrados;
     const distancia = Object.values(s.distancia).reduce((a, b) => a + b, 0);
+    const semPosse = est.casa.posse + est.visitante.posse <= 0;
     return {
       time: lado === 'casa' ? 'Casa' : 'Visitante',
-      celulas: [pct(s.posse), `${s.passesCertos}/${total}`, String(s.finalizacoes), String(s.gols), String(s.recuperacoes), km(distancia)],
+      celulas: [semPosse ? '—' : pct(s.posse), `${s.passesCertos}/${total}`, String(s.finalizacoes), String(s.gols), String(s.recuperacoes), km(distancia)],
     };
   });
 }
