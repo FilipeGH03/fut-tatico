@@ -135,7 +135,7 @@ test('cobertura: coberto que nao pressiona nao libera a vaga; base sem a vaga na
   const p6 = jogadores.find((j) => j.num === 6);
   const portador = { num: 10, x: p6.x + 40, y: p6.y };
   const o = ordensDefensivas({ esquema: e, time: 'casa', jogadores, adversarios: [portador], base, portador });
-  const pressionador = [...o].find(([, v]) => v.estado === 'pressionando')[0];
+  const pressionador = [...o].find(([, v]) => v.estado === 'pressionando')?.[0];
   if (pressionador !== 6) assert.notEqual(o.get(7)?.estado, 'cobrindo');
   const semVaga = new Map(base);
   semVaga.delete(6);

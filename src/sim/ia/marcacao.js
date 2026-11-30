@@ -14,7 +14,10 @@ import { limitar } from '../../nucleo/util.js';
  * - Pressão: com um adversário dominando a bola em jogo, só o jogador de linha
  *   mais próximo do portador pressiona; com `time.pressao` ≥
  *   {@link LIMIAR_PRESSAO_DUPLA}, os dois mais próximos
- *   ({@link escolherPressionadores}). Quem pressiona corre até o portador no
+ *   ({@link escolherPressionadores}). Alcance (D18): só pode pressionar quem tem
+ *   o portador a até {@link alcancePressao} = 8 + 32·`pressao` m do seu alvo de
+ *   posicionamento (B5); fora disso o jogador segue marcação, cobertura ou
+ *   posicionamento ({@link aoAlcance}). Quem pressiona corre até o portador no
  *   modo sem frenagem (D12); o desarme é de B7.
  * - Cobertura: quando o companheiro indicado em `cobre` sai para pressionar,
  *   quem cobre ocupa a vaga dele (o alvo de posicionamento do coberto).
@@ -24,7 +27,8 @@ import { limitar } from '../../nucleo/util.js';
  *   o alvo de posicionamento do marcador) é marcado pelo lado do gol: o marcador
  *   fica entre ele e o centro do próprio gol, a {@link DISTANCIA_MARCACAO} m do
  *   adversário. Cada adversário tem no máximo um marcador por zona, e quem já
- *   tem marcador individual ou é pressionado (o portador) fica fora das zonas
+ *   tem marcador individual ou é pressionado (o portador, se alguém o tem ao
+ *   alcance) fica fora das zonas
  *   ({@link atribuirZonas}). Sem ninguém livre na zona, o marcador posiciona.
  *
  * Quem vai marcar pelo lado do gol vindo de trás do adversário (ou do lado dele)
@@ -73,6 +77,12 @@ export const CONTORNO_FRENTE = DISTANCIA_MARCACAO;
 
 /** A partir deste `time.pressao`, dois jogadores pressionam o portador (abaixo, um só). */
 export const LIMIAR_PRESSAO_DUPLA = 0.7;
+
+/** D18: alcance da pressão (m) com `time.pressao` 0. */
+export const ALCANCE_PRESSAO_MIN = 8;
+
+/** D18: quanto o alcance da pressão cresce (m) de `time.pressao` 0 a 1. */
+export const ALCANCE_PRESSAO_GANHO = 32;
 
 /**
  * Centro do próprio gol do time, em metros (a casa defende x = 0).
@@ -187,6 +197,36 @@ export function quantosPressionam(pressao) {
 }
 
 /**
+ * Alcance da pressão (D18), em metros: um jogador só pressiona o portador que
+ * está a até esta distância do seu alvo de posicionamento (pressão 0 → 8 m,
+ * 0,5 → 24 m, 1 → 40 m).
+ * @param {number} pressao `time.pressao` (0-1)
+ * @returns {number} m
+ */
+export function alcancePressao(pressao) {
+  return ALCANCE_PRESSAO_MIN + ALCANCE_PRESSAO_GANHO * pressao;
+}
+
+/**
+ * Os candidatos que podem pressionar (D18): os que têm o portador a até
+ * {@link alcancePressao} m do seu alvo de posicionamento. Quem não tem alvo em
+ * `base` fica de fora. Mantém a ordem da lista.
+ * @template {Posicionado} T
+ * @param {ReadonlyArray<T>} candidatos
+ * @param {ReadonlyMap<number, Ponto>} base alvos de posicionamento (B5)
+ * @param {Ponto} portador m
+ * @param {number} pressao
+ * @returns {T[]}
+ */
+export function aoAlcance(candidatos, base, portador, pressao) {
+  const alcance = alcancePressao(pressao);
+  return candidatos.filter((c) => {
+    const alvo = base.get(c.num);
+    return alvo !== undefined && Math.hypot(alvo.x - portador.x, alvo.y - portador.y) <= alcance;
+  });
+}
+
+/**
  * Os jogadores que pressionam: os {@link quantosPressionam} mais próximos do
  * portador (empate de distância: o primeiro da lista).
  * @param {ReadonlyArray<Posicionado>} candidatos jogadores de linha livres do time que defende
@@ -216,8 +256,9 @@ export function ordensDefensivas({ esquema, time, jogadores, adversarios, base, 
   const goleiros = new Set(esquema.jogadores.filter((j) => j.funcao === 'goleiro').map((j) => j.id));
   const livres = jogadores.filter((j) => !goleiros.has(j.num) && !ocupados.has(j.num));
 
+  const pressao = esquema.time.pressao;
   const pressionam = new Set(
-    portador ? escolherPressionadores(livres, portador, esquema.time.pressao) : [],
+    portador ? escolherPressionadores(aoAlcance(livres, base, portador, pressao), portador, pressao) : [],
   );
   if (portador) {
     for (const num of pressionam) {
@@ -265,7 +306,9 @@ export function ordensDefensivas({ esquema, time, jogadores, adversarios, base, 
     }
   }
 
-  const naZona = adversarios.filter((a) => !individuais.has(a.num) && !(portador && a.num === portador.num));
+  // O portador pressionado fica fora das zonas; sem ninguém ao alcance (D18) ele pode ser marcado.
+  const pressionado = portador !== null && pressionam.size > 0 ? portador.num : null;
+  const naZona = adversarios.filter((a) => !individuais.has(a.num) && a.num !== pressionado);
   for (const [num, marcado] of atribuirZonas(zonas, naZona)) {
     ordens.set(num, marcar(num, marcado));
   }

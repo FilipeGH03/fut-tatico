@@ -268,8 +268,10 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
   let conferidos = 0;
   for (const j of e.jogadores) {
     // Quem vai na bola (B7) fica embaixo dela, disputando o lugar com o adversário;
-    // quem tem o alvo a menos de 3 m da bola marca ou espera no meio dessa disputa.
-    if (j.estado === 'disputando' || Math.hypot(j.alvo.x - e.bola.x, j.alvo.y - e.bola.y) < 3) continue;
+    // quem tem o alvo a menos de 3 m da bola marca ou espera no meio dessa disputa,
+    // e quem está a menos de 3 m dela reveza a disputa com o companheiro (B7).
+    const perto = (/** @type {{ x: number, y: number }} */ p) => Math.hypot(p.x - e.bola.x, p.y - e.bola.y) < 3;
+    if (j.estado === 'disputando' || perto(j.alvo) || perto(j)) continue;
     assert.ok(Math.hypot(j.x - j.alvo.x, j.y - j.alvo.y) < 0.5, `${j.id} (${j.estado}) longe do alvo`);
     assert.ok(j.x >= 0 && j.x <= CAMPO.comprimento && j.y >= 0 && j.y <= CAMPO.largura);
     conferidos++;

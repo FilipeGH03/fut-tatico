@@ -4,6 +4,7 @@ import {
   CONTORNO_LADO,
   DISTANCIA_MARCACAO,
   LIMIAR_PRESSAO_DUPLA,
+  alcancePressao,
   alvoDeMarcacao,
   atribuirZonas,
   escolherPressionadores,
@@ -327,7 +328,9 @@ test('individual (simulacao): segue o alvo a ~1,5 m pelo lado do gol enquanto el
 
 /**
  * A casa defende com o visitante-10 dominando a bola preso em `ondePortador`.
- * Devolve o snapshot do primeiro passo de IA (decisão a 10 Hz) depois do domínio.
+ * Devolve o snapshot do primeiro passo de IA (decisão a 10 Hz) depois do domínio
+ * e os alvos de posicionamento da casa nessa decisão (fase de defesa: a casa
+ * ainda não teve a bola).
  */
 function primeiraDecisao(pressao, seed, ondePortador) {
   const casa = criarEsquema('4-4-2');
@@ -338,21 +341,28 @@ function primeiraDecisao(pressao, seed, ondePortador) {
   interno.dominar('visitante-10');
   sim.passo();
   while (Math.round(sim.estado().t * 60) % 6 !== 0) sim.passo();
-  return sim.estado();
+  assert.ok(sim.historico().every((s) => s.posse !== 'casa'), 'a casa nao teve a bola');
+  const e = sim.estado();
+  return { e, base: alvosDoTime(casa, 'casa', 'defesa', e.bola) };
 }
 
-test('pressao (simulacao): so o mais proximo pressiona com pressao < 0,7; os dois mais proximos com >= 0,7', () => {
+test('pressao (simulacao): entre os que tem o portador ao alcance (D18), so o mais proximo pressiona com pressao < 0,7; os dois mais proximos com >= 0,7', () => {
   const rnd = criarAleatorio(21);
+  let limitados = 0;
+  let cheios = 0;
   for (let k = 0; k < 12; k++) {
     const onde = { x: rnd.entre(15, 90), y: rnd.entre(5, 63) };
     for (const [pressao, n] of [[0, 1], [0.5, 1], [0.69, 1], [0.7, 2], [1, 2]]) {
-      const e = primeiraDecisao(pressao, k, onde);
+      const { e, base } = primeiraDecisao(pressao, k, onde);
       assert.equal(e.posse, 'visitante');
       const port = e.jogadores.find((j) => j.id === e.bola.dono);
       const linha = e.jogadores
         .filter((j) => j.time === 'casa' && j.funcao !== 'goleiro')
+        .filter((j) => dist(base.get(j.num), port) <= alcancePressao(pressao))
         .sort((a, b) => dist(a, port) - dist(b, port));
       const pressionando = e.jogadores.filter((j) => j.estado === 'pressionando');
+      if (pressionando.length === n) cheios++;
+      else limitados++;
       assert.deepEqual(
         pressionando.map((j) => j.id).sort(),
         linha.slice(0, n).map((j) => j.id).sort(),
@@ -363,9 +373,11 @@ test('pressao (simulacao): so o mais proximo pressiona com pressao < 0,7; os doi
       assert.equal(pressionando.filter((j) => j.time === 'visitante').length, 0);
     }
   }
+  // Os dois casos aparecem: o alcance cortou pressionadores e houve pressão completa.
+  assert.ok(limitados > 3 && cheios > 10, `${limitados} limitados pelo alcance, ${cheios} completos`);
 });
 
-test('pressao (simulacao): na partida corrida, com portador em jogo, sempre 1 (pressao 0,6) ou 2 (pressao 0,8) pressionando', () => {
+test('pressao (simulacao): na partida corrida, com portador em jogo, no maximo 1 (pressao 0,6) ou 2 (pressao 0,8) pressionando, nunca o time com a bola', () => {
   for (const [pressao, n] of [[0.6, 1], [0.8, 2]]) {
     const casa = ESQUEMAS_PRONTOS.posse433();
     const visitante = ESQUEMAS_PRONTOS.pressaoAlta442();
@@ -374,6 +386,7 @@ test('pressao (simulacao): na partida corrida, com portador em jogo, sempre 1 (p
     const { sim } = criarNucleoSimulacao({ casa, visitante, seed: 4, duracao: 90 });
     sim.avancar(90);
     let conferidos = 0;
+    let completos = 0;
     for (const s of sim.historico()) {
       const pressionando = s.jogadores.filter((j) => j.estado === 'pressionando');
       if (s.fase !== 'jogo' || s.bola.dono === null) {
@@ -381,11 +394,14 @@ test('pressao (simulacao): na partida corrida, com portador em jogo, sempre 1 (p
         continue;
       }
       const port = s.jogadores.find((j) => j.id === s.bola.dono);
-      assert.equal(pressionando.length, n, `t=${s.t}`);
+      assert.ok(pressionando.length <= n, `t=${s.t}`);
       for (const j of pressionando) assert.notEqual(j.time, port.time);
       conferidos++;
+      if (pressionando.length === n) completos++;
     }
     assert.ok(conferidos > 100, `so ${conferidos} snapshots com portador`);
+    // Fora do alcance (D18) ninguém pressiona, mas na maior parte do tempo o portador é pressionado.
+    assert.ok(completos > conferidos / 2, `${completos} de ${conferidos} com ${n} pressionando`);
   }
 });
 

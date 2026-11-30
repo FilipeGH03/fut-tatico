@@ -41,7 +41,8 @@ import {
  * Marcação, pressão e cobertura (B6, `ia/marcacao.js`): no time que defende (o
  * adversário teve a bola por último), com um adversário dominando a bola em jogo
  * o jogador de linha mais próximo dele pressiona (os dois mais próximos com
- * `pressao` ≥ 0,7; `estado = "pressionando"`, sem frenagem, D12); quem cobre um
+ * `pressao` ≥ 0,7; `estado = "pressionando"`, sem frenagem, D12), desde que o
+ * portador esteja a até 8 + 32·`pressao` m do seu alvo de posicionamento (D18); quem cobre um
  * pressionador ocupa a vaga dele (`"cobrindo"`); os demais marcam por zona ou
  * individualmente pelo lado do gol (`"marcando"`) ou posicionam. Disputa da bola
  * solta e reposição vêm antes de tudo isso.
