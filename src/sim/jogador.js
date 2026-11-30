@@ -130,10 +130,13 @@ export function passoJogador(j, alvoPedido, opcoes = {}) {
 
   let dvx = 0;
   let dvy = 0;
+  /** Distância até o alvo: só se desvia de quem está mais perto que ele (sem alvo, de ninguém além do alcance). */
+  let distAlvo = Infinity;
   if (alvo) {
     const dx = alvo.x - j.x;
     const dy = alvo.y - j.y;
     const dist = Math.hypot(dx, dy);
+    distAlvo = dist;
     const v0 = Math.hypot(j.vx, j.vy);
     if (opcoes.passagem) {
       if (dist > 0) {
@@ -160,7 +163,7 @@ export function passoJogador(j, alvoPedido, opcoes = {}) {
   }
 
   if (opcoes.vizinhos && opcoes.vizinhos.length > 0) {
-    const d = desviar(j, dvx, dvy, opcoes.vizinhos, teto);
+    const d = desviar(j, dvx, dvy, opcoes.vizinhos, teto, distAlvo);
     dvx = d.x;
     dvy = d.y;
   }
@@ -185,16 +188,19 @@ export function passoJogador(j, alvoPedido, opcoes = {}) {
 /**
  * Soma à velocidade desejada um desvio dos vizinhos que estão à frente: afasta
  * e escorrega pelo lado, para dois jogadores em rota de colisão se cruzarem em
- * vez de ficarem empurrados um contra o outro.
+ * vez de ficarem empurrados um contra o outro. Quem está mais longe que o
+ * próprio alvo não está no caminho e não é desviado: assim o jogador consegue
+ * parar perto de outro (marcar a 1,5 m de um adversário, B6).
  *
  * @param {Corpo} j
  * @param {number} vdx
  * @param {number} vdy
  * @param {ReadonlyArray<Pick<Corpo, 'x'|'y'|'vx'|'vy'>>} vizinhos
  * @param {number} teto
+ * @param {number} [distAlvo] m até o alvo; vizinhos mais longe que isso são ignorados
  * @returns {{x:number, y:number}}
  */
-function desviar(j, vdx, vdy, vizinhos, teto) {
+function desviar(j, vdx, vdy, vizinhos, teto, distAlvo = Infinity) {
   let x = vdx;
   let y = vdy;
   for (const o of vizinhos) {
@@ -202,7 +208,7 @@ function desviar(j, vdx, vdy, vizinhos, teto) {
     const dx = j.x - o.x;
     const dy = j.y - o.y;
     const d = Math.hypot(dx, dy);
-    if (d >= ALCANCE_DESVIO || d === 0) continue;
+    if (d >= ALCANCE_DESVIO || d === 0 || d > distAlvo) continue;
     const nx = dx / d;
     const ny = dy / d;
     // Só desvia se a velocidade desejada aproxima os dois.

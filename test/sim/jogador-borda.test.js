@@ -93,3 +93,27 @@ test('alvos nulos para todos: freiam sem colisão nem NaN', () => {
   assert.equal(velocidade(b), 0);
   assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= DIST_MIN);
 });
+
+test('desvio: quem esta mais longe que o alvo nao e desviado (para a 1,5 m de um jogador parado, de frente e de lado)', () => {
+  for (const [sx, sy] of [[20, 34], [25, 20], [30, 45]]) {
+    const parado = criarJogador({ x: 30, y: 34, velMax: 8.5, aceleracao: 3.5 });
+    const j = criarJogador({ x: sx, y: sy, velMax: 8.5, aceleracao: 3.5 });
+    const alvo = { x: 28.5, y: 34 };
+    for (let i = 0; i < 600; i++) passoJogadores([parado, j], [{ x: 30, y: 34 }, alvo]);
+    assert.ok(Math.hypot(j.x - alvo.x, j.y - alvo.y) < 0.05, `de ${sx},${sy}: parou em ${j.x},${j.y}`);
+    assert.ok(Math.hypot(parado.x - 30, parado.y - 34) < 0.05, 'o parado nao foi empurrado');
+  }
+});
+
+test('desvio: quem esta entre o jogador e o alvo continua sendo desviado (passa sem encostar abaixo de 0,8 m)', () => {
+  const parado = criarJogador({ x: 30, y: 34, velMax: 8.5, aceleracao: 3.5 });
+  const j = criarJogador({ x: 20, y: 34.1, velMax: 8.5, aceleracao: 3.5 });
+  const alvo = { x: 40, y: 34 };
+  let dMin = Infinity;
+  for (let i = 0; i < 600; i++) {
+    passoJogadores([parado, j], [{ x: 30, y: 34 }, alvo]);
+    dMin = Math.min(dMin, Math.hypot(j.x - parado.x, j.y - parado.y));
+  }
+  assert.ok(Math.hypot(j.x - alvo.x, j.y - alvo.y) < 0.2, `parou em ${j.x},${j.y}`);
+  assert.ok(dMin >= DIST_MIN - 1e-3);
+});
