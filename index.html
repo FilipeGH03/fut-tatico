@@ -117,14 +117,15 @@
   <footer class="rodape">
     <div class="rodape-grupo" role="group" aria-label="Overlays">
       <span class="rotulo-texto">Overlays</span>
-      <button type="button" id="overlay-rede" disabled aria-pressed="false">Rede de passes</button>
-      <button type="button" id="overlay-cobertura" disabled aria-pressed="false">Cobertura</button>
-      <button type="button" id="overlay-linhas" disabled aria-pressed="false">Linhas livres</button>
-      <button type="button" id="overlay-buracos" disabled aria-pressed="false">Buracos</button>
+      <button type="button" id="overlay-rede" disabled aria-pressed="false" title="Pause ou termine a partida para ligar">Rede de passes</button>
+      <button type="button" id="overlay-cobertura" disabled aria-pressed="false" title="Pause ou termine a partida para ligar">Cobertura</button>
+      <button type="button" id="overlay-linhas" disabled aria-pressed="false" title="Pause ou termine a partida para ligar">Linhas livres</button>
+      <button type="button" id="overlay-buracos" disabled aria-pressed="false" title="Pause ou termine a partida para ligar">Buracos</button>
     </div>
+    <div id="overlay-legenda" class="overlay-legenda" role="status" hidden></div>
     <div id="estatisticas" class="estatisticas" aria-label="Estatísticas">
       <span class="rotulo-texto">Estatísticas</span>
-      <span class="vazio">sem partida</span>
+      <div id="estatisticas-corpo" class="estatisticas-corpo"><span class="vazio">sem partida</span></div>
     </div>
   </footer>
 

@@ -5,6 +5,9 @@ import { desenharCampo } from './desenho-campo.js';
 import { desenharJogadores, desenharZona } from './desenho-jogadores.js';
 import { desenharSetas, desenharSetaEmArrasto } from './desenho-setas.js';
 import { desenharSimulacao } from './desenho-simulacao.js';
+import { desenharOverlaysFundo, desenharOverlaysTopo } from './desenho-overlays.js';
+import { OVERLAYS, alternarOverlay, criarAnalise, criarOverlays, legendaOverlays } from './overlays.js';
+import { criarPainelEstatisticas } from './painel-estatisticas.js';
 import {
   SEED_PADRAO,
   VELOCIDADES,
@@ -208,6 +211,23 @@ function lerCoresSimulacao() {
   };
 }
 
+/**
+ * @returns {import('./desenho-overlays.js').CoresOverlays}
+ */
+function lerCoresOverlays() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (/** @type {string} */ nome) => css.getPropertyValue(nome).trim();
+  return {
+    casa: v('--jogador-corpo'),
+    visitante: v('--jogador-visitante'),
+    livre: v('--linha-livre'),
+    bloqueada: v('--linha-bloqueada'),
+    buraco: v('--buraco-cor'),
+    texto: v('--jogador-texto'),
+    borda: v('--jogador-borda'),
+  };
+}
+
 /** @returns {'claro' | 'escuro' | null} */
 function temaSalvo() {
   try {
@@ -250,6 +270,10 @@ export function iniciar() {
   let nomeNoCampo = '';
   /** Estado do modo "setas de passe" (arrasto da seta e seta selecionada); só `passes.js` o altera. */
   let setas = criarSetas();
+  /** Overlays de análise ligados (C8); só `overlays.js` os altera. Valem com a simulação parada. */
+  let overlays = criarOverlays();
+  /** Análise com memória: redesenhar (tamanho, tema) não refaz a conta do mesmo instante. */
+  const analise = criarAnalise();
 
   /**
    * Simulação (play, pausa, velocidade, reiniciar): a partida usa o esquema do time contra o
@@ -265,6 +289,13 @@ export function iniciar() {
       }),
   });
 
+  /** Dados dos overlays no instante mostrado; `null` sem simulação ou com ela rodando. */
+  const dadosOverlays = () => {
+    const sim = controle.sim();
+    const estado = controle.estado();
+    return sim && estado && controle.podeRevisar() ? analise.overlays(sim, estado, overlays) : null;
+  };
+
   const redesenhar = () => {
     const caixa = area.getBoundingClientRect();
     if (caixa.width < 1 || caixa.height < 1) return;
@@ -279,7 +310,12 @@ export function iniciar() {
     desenharCampo(ctx, vista, lerCores());
     const simulado = controle.estado();
     if (simulado) {
+      // Overlays só com a simulação parada (pausada, terminada ou em replay): o instante mostrado.
+      const dados = dadosOverlays();
+      const coresOverlays = lerCoresOverlays();
+      if (dados) desenharOverlaysFundo(ctx, vista, simulado, dados, coresOverlays);
       desenharSimulacao(ctx, vista, simulado, lerCoresSimulacao());
+      if (dados) desenharOverlaysTopo(ctx, vista, dados, coresOverlays);
       return;
     }
     const zona = zonaDoJogador(editor.esquema, editor.fase, editor.selecionado);
@@ -523,6 +559,9 @@ export function iniciar() {
   const replay = porId('replay');
   const linhaTempo = /** @type {HTMLInputElement} */ (porId('replay-linha'));
   const replayTempo = porId('replay-tempo');
+  const legenda = porId('overlay-legenda');
+  const painelEstatisticas = criarPainelEstatisticas(porId('estatisticas-corpo'));
+  const botoesOverlay = OVERLAYS.map((o) => ({ ...o, el: /** @type {HTMLButtonElement} */ (porId(o.botao)) }));
 
   function atualizarSimulacao() {
     const rodando = controle.rodando();
@@ -538,6 +577,40 @@ export function iniciar() {
     placarRelogio.textContent = formatarRelogio(e ? e.t : 0);
     placarFase.textContent = e ? rotuloFase(e.fase) : '';
     atualizarReplay();
+    atualizarAnalise();
+  }
+
+  /** Botões e legenda dos overlays e estatísticas do rodapé (rodando: estatísticas a cada segundo simulado). */
+  function atualizarAnalise() {
+    const sim = controle.sim();
+    const parada = controle.podeRevisar();
+    for (const b of botoesOverlay) {
+      b.el.disabled = !parada;
+      b.el.setAttribute('aria-pressed', String(overlays[b.id]));
+    }
+    const estado = controle.estado();
+    const textos = sim ? legendaOverlays(overlays, dadosOverlays(), parada) : [];
+    const assinatura = textos.join('\n');
+    if (assinatura !== legendaAtual) {
+      legendaAtual = assinatura;
+      legenda.hidden = textos.length === 0;
+      legenda.replaceChildren(
+        ...textos.map((t) => {
+          const p = document.createElement('p');
+          p.textContent = t;
+          return p;
+        }),
+      );
+    }
+    painelEstatisticas.atualizar(sim && estado ? analise.estatisticas(sim, estado, !parada) : null);
+  }
+  let legendaAtual = '';
+  for (const b of botoesOverlay) {
+    b.el.addEventListener('click', () => {
+      overlays = alternarOverlay(overlays, b.id);
+      atualizarAnalise();
+      redesenhar();
+    });
   }
 
   /** Linha do tempo: aparece com a simulação e só se mexe com ela parada (pausada ou terminada). */
