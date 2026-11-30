@@ -471,8 +471,10 @@ export function criarNucleoSimulacao(opcoes) {
    * @param {Atleta} a
    */
   function tocar(a) {
-    if (passePendente && passePendente.de !== a.id) {
-      passePendente.resultado = a.time === passePendente.time ? 'certo' : 'interceptado';
+    if (passePendente) {
+      // O próprio passador retomar a bola fecha o passe como errado: não chegou a ninguém.
+      if (passePendente.de === a.id) passePendente.resultado = 'errado';
+      else passePendente.resultado = a.time === passePendente.time ? 'certo' : 'interceptado';
       passePendente = null;
     }
     if (chutePendente && chutePendente.time !== a.time) {

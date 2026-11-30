@@ -395,3 +395,13 @@ test('simulacao: partida de 120 s tem passes, sem NaN, e repete bit a bit com a 
     }
   }
 });
+
+test('simulacao: passe so fica sem resultado se for o ultimo (o passador que retoma a bola fecha o passe como errado), 12 seeds', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const { sim } = criarNucleoSimulacao({ casa: criarEsquema('4-3-3'), visitante: criarEsquema('4-4-2'), seed, duracao: 300 });
+    sim.avancar(300);
+    const passes = sim.eventos().filter((e) => e.tipo === 'passe');
+    const calados = passes.slice(0, -1).filter((e) => e.resultado === null);
+    assert.deepEqual(calados.map((e) => e.t), [], `seed ${seed}: passes sem resultado antes do ultimo`);
+  }
+});
