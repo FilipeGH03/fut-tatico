@@ -181,3 +181,24 @@ test('teto D16: na simulacao, a linha defensiva em defesa nunca tem alvo alem de
   }
   assert.ok(n > 0, 'a casa nunca ficou em defesa posicionando');
 });
+
+test('B5 testador: goleiro ignora alturaLinha e largura; bola fora do campo equivale a bola presa na borda', () => {
+  for (const time of ['casa', 'visitante']) {
+    const a = criarEsquema('4-4-2');
+    const b = criarEsquema('4-4-2');
+    Object.assign(a.time, { alturaLinha: 0, largura: 0, compactacao: 0.8 });
+    Object.assign(b.time, { alturaLinha: 1, largura: 1, compactacao: 0.8 });
+    const idGol = a.jogadores.find((j) => j.funcao === 'goleiro').id;
+    for (const fase of FASES) {
+      const ga = alvosDoTime(a, time, fase, { x: 60, y: 20 }).get(idGol);
+      const gb = alvosDoTime(b, time, fase, { x: 60, y: 20 }).get(idGol);
+      assert.deepEqual(ga, gb);
+    }
+    const fora = alvosDoTime(a, time, 'defesa', { x: -30, y: 200 });
+    const borda = alvosDoTime(a, time, 'defesa', { x: 0, y: W });
+    assert.deepEqual([...fora], [...borda]);
+    for (const p of fora.values()) {
+      assert.ok(p.x >= 0 && p.x <= L && p.y >= 0 && p.y <= W);
+    }
+  }
+});
