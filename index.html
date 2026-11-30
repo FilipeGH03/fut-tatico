@@ -22,10 +22,16 @@
     </div>
 
     <div class="barra-grupo" role="group" aria-label="Simulação">
-      <button type="button" id="sim-play" disabled aria-label="Iniciar">▶</button>
+      <button type="button" id="sim-play" aria-label="Iniciar">▶</button>
       <button type="button" id="sim-pausa" disabled aria-label="Pausar">⏸</button>
-      <button type="button" id="sim-velocidade" disabled aria-label="Velocidade">1×</button>
-      <button type="button" id="sim-reiniciar" disabled aria-label="Reiniciar">⟲</button>
+      <div class="segmentos" role="group" aria-label="Velocidade">
+        <button type="button" id="sim-vel-05" data-velocidade="0.5" aria-pressed="false">0,5×</button>
+        <button type="button" id="sim-vel-1" data-velocidade="1" aria-pressed="true">1×</button>
+        <button type="button" id="sim-vel-2" data-velocidade="2" aria-pressed="false">2×</button>
+        <button type="button" id="sim-vel-4" data-velocidade="4" aria-pressed="false">4×</button>
+      </div>
+      <button type="button" id="sim-reiniciar" aria-label="Reiniciar" title="Reinicia a partida com a mesma seed: a jogada se repete">⟲</button>
+      <button type="button" id="sim-parar" disabled title="Descarta a simulação e volta a editar a prancheta">Editar</button>
     </div>
 
     <div class="barra-grupo" role="group" aria-label="Fase do jogo">
@@ -48,6 +54,15 @@
   <main class="corpo">
     <section id="campo-area" class="campo-area" aria-label="Campo">
       <canvas id="campo" role="img" aria-label="Campo de futebol visto de cima, 105 por 68 metros"></canvas>
+      <div id="placar" class="placar" role="group" aria-label="Placar e relógio">
+        <span class="placar-time">Casa</span>
+        <span id="placar-casa" class="placar-gols">0</span>
+        <span class="placar-x" aria-hidden="true">×</span>
+        <span id="placar-visitante" class="placar-gols">0</span>
+        <span class="placar-time">Visitante</span>
+        <span id="placar-relogio" class="placar-relogio" aria-label="Tempo de jogo">00:00</span>
+        <span id="placar-fase" class="placar-fase" role="status"></span>
+      </div>
     </section>
 
     <aside id="painel" class="painel" aria-label="Painel do time e do jogador">

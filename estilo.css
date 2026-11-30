@@ -28,6 +28,11 @@
   --seta-cor: #ffffff;
   --seta-selecao: #facc15;
   --seta-fantasma: rgba(255, 255, 255, 0.7);
+  --jogador-visitante: #b91c1c;
+  --jogador-goleiro-visitante: #7e22ce;
+  --bola-corpo: #ffffff;
+  --bola-borda: #111827;
+  --bola-sombra: #000000;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -59,6 +64,11 @@
     --seta-cor: #ffffff;
     --seta-selecao: #fde047;
     --seta-fantasma: rgba(255, 255, 255, 0.7);
+    --jogador-visitante: #f87171;
+    --jogador-goleiro-visitante: #c084fc;
+    --bola-corpo: #ffffff;
+    --bola-borda: #111827;
+    --bola-sombra: #000000;
   }
 }
 
@@ -90,6 +100,11 @@
   --seta-cor: #ffffff;
   --seta-selecao: #fde047;
   --seta-fantasma: rgba(255, 255, 255, 0.7);
+  --jogador-visitante: #f87171;
+  --jogador-goleiro-visitante: #c084fc;
+  --bola-corpo: #ffffff;
+  --bola-borda: #111827;
+  --bola-sombra: #000000;
 }
 
 *,
@@ -482,4 +497,54 @@ button.ativo {
   .gaveta-seta {
     transition: none;
   }
+}
+
+/* Placar e relógio sobre o campo (C6) */
+
+.placar {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.15rem 0.6rem;
+  max-width: calc(100% - 1rem);
+  padding: 0.25rem 0.8rem;
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+  background: var(--superficie);
+  color: var(--texto);
+  font-variant-numeric: tabular-nums;
+  /* Não rouba o toque do campo. */
+  pointer-events: none;
+}
+
+.placar-time {
+  font-size: 0.75rem;
+  color: var(--texto-suave);
+}
+
+.placar-gols {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.placar-relogio {
+  font-weight: 600;
+  padding-left: 0.6rem;
+  border-left: 1px solid var(--borda);
+}
+
+.placar-fase {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--destaque);
+}
+
+.placar-fase:empty {
+  display: none;
 }

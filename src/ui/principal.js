@@ -4,6 +4,15 @@ import { criarVista } from './escala.js';
 import { desenharCampo } from './desenho-campo.js';
 import { desenharJogadores, desenharZona } from './desenho-jogadores.js';
 import { desenharSetas, desenharSetaEmArrasto } from './desenho-setas.js';
+import { desenharSimulacao } from './desenho-simulacao.js';
+import {
+  SEED_PADRAO,
+  VELOCIDADES,
+  criarControleSim,
+  formatarRelogio,
+  rotuloFase,
+} from './controle-sim.js';
+import { criarSimulacao } from '../sim/simulacao.js';
 import { criarPainel } from './painel-jogador.js';
 import { criarPainelTime } from './painel-time.js';
 import { criarPainelEsquemas } from './painel-esquemas.js';
@@ -178,6 +187,26 @@ function lerCoresSetas() {
   return { seta: v('--seta-cor'), selecao: v('--seta-selecao'), fantasma: v('--seta-fantasma') };
 }
 
+/**
+ * @returns {import('./desenho-simulacao.js').CoresSimulacao}
+ */
+function lerCoresSimulacao() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (/** @type {string} */ nome) => css.getPropertyValue(nome).trim();
+  return {
+    casa: v('--jogador-corpo'),
+    casaGoleiro: v('--jogador-goleiro'),
+    visitante: v('--jogador-visitante'),
+    visitanteGoleiro: v('--jogador-goleiro-visitante'),
+    texto: v('--jogador-texto'),
+    borda: v('--jogador-borda'),
+    posse: v('--jogador-selecao'),
+    bola: v('--bola-corpo'),
+    bolaBorda: v('--bola-borda'),
+    sombra: v('--bola-sombra'),
+  };
+}
+
 /** @returns {'claro' | 'escuro' | null} */
 function temaSalvo() {
   try {
@@ -221,6 +250,20 @@ export function iniciar() {
   /** Estado do modo "setas de passe" (arrasto da seta e seta selecionada); só `passes.js` o altera. */
   let setas = criarSetas();
 
+  /**
+   * Simulação (play, pausa, velocidade, reiniciar): a partida usa o esquema do time contra o
+   * adversário escolhido, sempre com a mesma seed, então reiniciar repete a jogada.
+   */
+  const controle = criarControleSim({
+    criar: () =>
+      criarSimulacao({
+        casa: editor.esquema,
+        visitante: /** @type {Esquema} */ (adversarioAtual),
+        cenario: 'partida',
+        seed: SEED_PADRAO,
+      }),
+  });
+
   const redesenhar = () => {
     const caixa = area.getBoundingClientRect();
     if (caixa.width < 1 || caixa.height < 1) return;
@@ -233,6 +276,11 @@ export function iniciar() {
     if (canvas.height !== vista.alturaDispositivo) canvas.height = vista.alturaDispositivo;
     vistaAtual = vista;
     desenharCampo(ctx, vista, lerCores());
+    const simulado = controle.estado();
+    if (simulado) {
+      desenharSimulacao(ctx, vista, simulado, lerCoresSimulacao());
+      return;
+    }
     const zona = zonaDoJogador(editor.esquema, editor.fase, editor.selecionado);
     if (zona) desenharZona(ctx, vista, zona, lerCoresZona());
     const coresSetas = lerCoresSetas();
@@ -285,10 +333,13 @@ export function iniciar() {
   const aplicar = (novo, novasSetas = setas) => {
     const sincronizadas = sincronizar(novasSetas, novo.esquema);
     if (novo === editor && sincronizadas === setas) return;
+    // Editar o esquema descarta a simulação (ela usa uma cópia do esquema de quando começou).
+    if (novo !== editor && controle.sim()) controle.parar();
     editor = novo;
     setas = sincronizadas;
     atualizarPainel();
     atualizarBotoesPasses();
+    atualizarSimulacao();
     redesenhar();
   };
   /** @param {{ setas: import('./passes.js').EstadoSetas, editor: EstadoEditor }} r */
@@ -339,6 +390,11 @@ export function iniciar() {
     }
     origemAdversario = seletorAdversario.value;
     adversarioAtual = esquema;
+    if (controle.sim()) {
+      controle.parar();
+      atualizarSimulacao();
+      redesenhar();
+    }
     painelJogador = montarPainelJogador();
     atualizarPainel();
   });
@@ -396,7 +452,7 @@ export function iniciar() {
     return { x: ev.clientX - caixa.left, y: ev.clientY - caixa.top };
   };
   canvas.addEventListener('pointerdown', (ev) => {
-    if (!vistaAtual || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+    if (!vistaAtual || controle.sim() || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
     if (setas.ativo) {
       const r = apertarSeta(setas, editor, vistaAtual, pontoDoEvento(ev));
       if (r.setas.origem !== null) {
@@ -415,7 +471,7 @@ export function iniciar() {
     aplicar(novo);
   });
   canvas.addEventListener('pointermove', (ev) => {
-    if (!vistaAtual) return;
+    if (!vistaAtual || controle.sim()) return;
     const p = pontoDoEvento(ev);
     if (setas.ativo) {
       aplicar(editor, moverSeta(setas, p));
@@ -448,13 +504,85 @@ export function iniciar() {
   });
   // Botão direito sobre uma seta a remove (só no modo setas).
   canvas.addEventListener('contextmenu', (ev) => {
-    if (!setas.ativo || !vistaAtual) return;
+    if (!setas.ativo || !vistaAtual || controle.sim()) return;
     ev.preventDefault();
     aplicarResultado(removerNoPonto(setas, editor, vistaAtual, pontoDoEvento(ev)));
   });
 
+  // Controles da simulação, placar e relógio. O quadro (requestAnimationFrame) só existe enquanto roda.
+  const botaoPlay = /** @type {HTMLButtonElement} */ (porId('sim-play'));
+  const botaoPausa = /** @type {HTMLButtonElement} */ (porId('sim-pausa'));
+  const botaoReiniciar = /** @type {HTMLButtonElement} */ (porId('sim-reiniciar'));
+  const botaoParar = /** @type {HTMLButtonElement} */ (porId('sim-parar'));
+  const botoesVelocidade = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('[data-velocidade]')]);
+  const placarCasa = porId('placar-casa');
+  const placarVisitante = porId('placar-visitante');
+  const placarRelogio = porId('placar-relogio');
+  const placarFase = porId('placar-fase');
+
+  function atualizarSimulacao() {
+    const rodando = controle.rodando();
+    botaoPlay.disabled = rodando;
+    botaoPausa.disabled = !rodando;
+    botaoParar.disabled = controle.sim() === null;
+    for (const b of botoesVelocidade) {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.velocidade) === controle.velocidade()));
+    }
+    const e = controle.estado();
+    placarCasa.textContent = String(e ? e.placar.casa : 0);
+    placarVisitante.textContent = String(e ? e.placar.visitante : 0);
+    placarRelogio.textContent = formatarRelogio(e ? e.t : 0);
+    placarFase.textContent = e ? rotuloFase(e.fase) : '';
+  }
+
+  let quadroId = 0;
+  /** @type {number | null} */
+  let ultimoTempo = null;
+  /** @param {number} agora */
+  const quadro = (agora) => {
+    quadroId = 0;
+    if (!controle.rodando()) return;
+    const dt = ultimoTempo === null ? 0 : (agora - ultimoTempo) / 1000;
+    ultimoTempo = agora;
+    controle.quadro(dt);
+    atualizarSimulacao();
+    redesenhar();
+    agendar();
+  };
+  function agendar() {
+    if (quadroId || !controle.rodando()) return;
+    quadroId = requestAnimationFrame(quadro);
+  }
+  /**
+   * Cria a simulação (esquemas e adversário atuais) e roda a ação; se o simulador recusar, mostra o erro.
+   * @param {() => void} acao
+   */
+  const comSimulacao = (acao) => {
+    try {
+      acao();
+    } catch (erro) {
+      painelEsquemas.mostrar('erro', [erro instanceof Error ? erro.message : String(erro)]);
+    }
+    ultimoTempo = null;
+    atualizarSimulacao();
+    redesenhar();
+    agendar();
+  };
+  botaoPlay.addEventListener('click', () => comSimulacao(() => controle.play()));
+  botaoPausa.addEventListener('click', () => comSimulacao(() => controle.pausa()));
+  botaoReiniciar.addEventListener('click', () => comSimulacao(() => controle.reiniciar()));
+  botaoParar.addEventListener('click', () => comSimulacao(() => controle.parar()));
+  for (const b of botoesVelocidade) {
+    b.addEventListener('click', () => {
+      const v = Number(b.dataset.velocidade);
+      if (VELOCIDADES.includes(v)) controle.definirVelocidade(v);
+      atualizarSimulacao();
+    });
+  }
+
   atualizarPainel();
   atualizarBotoesPasses();
+  atualizarSimulacao();
 
   // Tema: escolha salva > preferência do sistema.
   const inicial = temaSalvo();
