@@ -232,7 +232,8 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento
     const p = paraMetros(j.posicoes.defesa, 'casa');
     assert.ok(Math.hypot(s.x - p.x, s.y - p.y) < 1e-9);
     // Só o mais próximo da bola solta vai nela (B7): os demais seguem a transição.
-    if (s.estado === 'disputando') continue;
+    // O goleiro tem a posição própria da B9 (ia/goleiro.js).
+    if (s.estado === 'disputando' || j.funcao === 'goleiro') continue;
     assert.deepEqual(s.alvo, alvos.get(j.id));
     assert.equal(s.estado, 'transicao');
   }

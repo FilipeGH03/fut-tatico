@@ -16,6 +16,15 @@ import {
   tentarDominio,
 } from './ia/disputa.js';
 import { TEMPO_MIN_POSSE, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
+import {
+  ALCANCE_DEFESA,
+  TEMPO_SEGURAR_GOLEIRO,
+  momentoDeDefender,
+  naPropriaArea,
+  pontoDeDefesa,
+  posicaoGoleiro,
+  tentarDefesa,
+} from './ia/goleiro.js';
 import { ordensDefensivas } from './ia/marcacao.js';
 import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime } from './ia/posicionamento.js';
 import {
@@ -65,6 +74,15 @@ import {
  * gerador com seed e é registrado (`registrarPasse`, `registrarChute`). Enquanto
  * o passe rola, quem vai na bola pelo time do passe é o destinatário, no modo sem
  * frenagem (D12).
+ *
+ * Goleiro (B9, `ia/goleiro.js`): fica na linha entre a bola e o centro do próprio
+ * gol, dentro da grande área, e com um chute adversário indo ao gol corre ao ponto
+ * onde ela cruza o plano a 1 m da linha de fundo (sem frenagem, `estado =
+ * "disputando"`). Bola ao alcance (1,8 m, até 2,5 m de altura): tenta defender com
+ * chance pelo atributo `goleiro`, pela velocidade da bola e pela distância; se
+ * defende segura a bola (o chute fecha como `defesa`, a posse muda: `recuperacao`)
+ * por 1,5 s e repõe pelo passe da IA com a bola. Com a bola na própria área ele
+ * não é desarmado.
  *
  * @typedef {import('../nucleo/esquema.js').Esquema} Esquema
  * @typedef {import('../nucleo/esquema.js').JogadorEsquema} JogadorEsquema
@@ -531,18 +549,26 @@ export function criarNucleoSimulacao(opcoes) {
   /**
    * Bola solta ao alcance: quem está a menos do raio de controle (do mais perto
    * ao mais longe) tenta dominar, no máximo uma vez a cada `INTERVALO_TENTATIVA`.
+   * O goleiro (B9) tem alcance maior e tenta a defesa pelo atributo `goleiro`.
    */
   function tentarDominios() {
-    if (bola.z > ALTURA_DOMINIO) return;
     const t = passos / TEMPO.fisicaHz;
     const perto = atletas
       .map((a) => ({ a, d: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y) }))
-      .filter((c) => c.d <= JOGADOR.raioControle && t >= (proximaTentativa.get(c.a.id) ?? 0))
+      .filter((c) => {
+        if (t < (proximaTentativa.get(c.a.id) ?? 0)) return false;
+        if (c.a.funcao === 'goleiro') return c.d <= ALCANCE_DEFESA && momentoDeDefender(c.a.corpo, bola);
+        return bola.z <= ALTURA_DOMINIO && c.d <= JOGADOR.raioControle;
+      })
       .sort((p, q) => p.d - q.d);
-    for (const { a } of perto) {
+    for (const { a, d } of perto) {
       proximaTentativa.set(a.id, t + INTERVALO_TENTATIVA);
       const velocidadeRelativa = Math.hypot(bola.vx - a.corpo.vx, bola.vy - a.corpo.vy);
-      if (tentarDominio({ controle: a.esquema.atributos.controle, velocidadeRelativa, altura: bola.z }, aleatorio)) {
+      const ok =
+        a.funcao === 'goleiro'
+          ? tentarDefesa({ goleiro: a.esquema.atributos.goleiro, velocidadeRelativa, distancia: d, altura: bola.z }, aleatorio)
+          : tentarDominio({ controle: a.esquema.atributos.controle, velocidadeRelativa, altura: bola.z }, aleatorio);
+      if (ok) {
         dominar(a);
         return;
       }
@@ -555,6 +581,8 @@ export function criarNucleoSimulacao(opcoes) {
    * @param {Atleta} portador
    */
   function tentarDesarmes(portador) {
+    // B9: o goleiro com a bola na própria grande área não é desarmado.
+    if (portador.funcao === 'goleiro' && naPropriaArea(portador.time, portador.corpo)) return;
     const t = passos / TEMPO.fisicaHz;
     const perto = atletas
       .filter((a) => a.time !== portador.time)
@@ -666,8 +694,9 @@ export function criarNucleoSimulacao(opcoes) {
   function agirComBola() {
     alvoConducao = null;
     if (dono === null || pausa || fase !== 'jogo') return;
-    if (passos / TEMPO.fisicaHz - inicioPosse < TEMPO_MIN_POSSE - 1e-9) return;
     const a = atleta(dono);
+    const espera = a.funcao === 'goleiro' ? TEMPO_SEGURAR_GOLEIRO : TEMPO_MIN_POSSE;
+    if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) return;
     const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
     const adversarios = atletas.filter((x) => x.time !== a.time).map(paraIA);
     const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios });
@@ -736,6 +765,26 @@ export function criarNucleoSimulacao(opcoes) {
         a.alvo = pontoDeInterceptacao(a.corpo, bola);
         a.estado = 'disputando';
         a.passagem = true;
+        continue;
+      }
+      if (a.funcao === 'goleiro') {
+        // B9: o goleiro com a bola a segura; com um chute indo ao gol corre ao ponto de defesa; senão fica na linha bola-gol.
+        a.passagem = false;
+        if (a.id === dono) {
+          a.alvo = { x: a.corpo.x, y: a.corpo.y };
+          a.estado = 'com_bola';
+          continue;
+        }
+        const ameaca =
+          dono === null && !pausa && chutePendente !== null && chutePendente.time !== a.time ? pontoDeDefesa(a.time, bola) : null;
+        if (ameaca) {
+          a.alvo = ameaca;
+          a.estado = 'disputando';
+          a.passagem = true;
+        } else {
+          a.alvo = posicaoGoleiro(a.time, bola);
+          a.estado = 'posicionando';
+        }
         continue;
       }
       if (a.id === dono && alvoConducao) {

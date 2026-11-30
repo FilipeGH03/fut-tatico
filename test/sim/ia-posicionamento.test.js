@@ -314,7 +314,8 @@ test('simulacao: ao perder a posse a casa usa a foto de transicao por N s e depo
     const alvos = alvosDoTime(esquema, time, fase, e.bola);
     for (const j of doTime(e, time)) {
       // Dono da bola, quem vai na bola solta (B7, 'disputando') e quem marca, pressiona ou cobre (B6) não seguem a foto da fase.
-      if (j.id === e.bola.dono || ['disputando', 'marcando', 'pressionando', 'cobrindo'].includes(j.estado)) continue;
+      // O goleiro tem a posição própria da B9 (ia/goleiro.js).
+      if (j.id === e.bola.dono || j.funcao === 'goleiro' || ['disputando', 'marcando', 'pressionando', 'cobrindo'].includes(j.estado)) continue;
       assert.deepEqual(j.alvo, alvos.get(j.num), `${j.id} (t=${e.t}) fora do alvo de ${fase}`);
       assert.equal(j.estado, estado, `${j.id} (t=${e.t})`);
     }

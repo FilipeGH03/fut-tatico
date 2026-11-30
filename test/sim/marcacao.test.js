@@ -399,7 +399,8 @@ test('pressao (simulacao): na partida corrida, com portador em jogo, no maximo 1
       conferidos++;
       if (pressionando.length === n) completos++;
     }
-    assert.ok(conferidos > 100, `so ${conferidos} snapshots com portador`);
+    // O goleiro segura a bola por 1,5 s (B9): menos snapshots com portador que antes.
+    assert.ok(conferidos > 50, `so ${conferidos} snapshots com portador`);
     // Fora do alcance (D18) ninguém pressiona, mas na maior parte do tempo o portador é pressionado.
     assert.ok(completos > conferidos / 2, `${completos} de ${conferidos} com ${n} pressionando`);
   }
