@@ -20,6 +20,7 @@ import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
 const EPS = 1e-9;
 const L = CAMPO.comprimento;
 const W = CAMPO.largura;
+const CAMPO_MARGEM = 3;
 
 function esquemaCom(formacao, time) {
   const e = criarEsquema(formacao);
@@ -323,7 +324,12 @@ test('simulacao: ao perder a posse a casa usa a foto de transicao por N s e depo
   Object.assign(interno.bola, { x: 40, y: 67.5, vx: 0, vy: 5 });
   for (let i = 0; i < 120 && sim.estado().fase !== 'lateral'; i++) sim.passo();
   assert.equal(sim.estado().posse, 'casa');
-  sim.avancar(1.5);
+  // Quem repõe segura a bola (B8 passaria depois de TEMPO_MIN_POSSE): renova o domínio a cada passo em jogo.
+  for (let i = 0; i < 1.5 * 60; i++) {
+    sim.passo();
+    const s = sim.estado();
+    if (s.fase === 'jogo' && s.bola.dono !== null) interno.dominar(s.bola.dono);
+  }
   let e = noTickIA();
   assert.equal(e.posse, 'casa');
   conferir(e, 'casa', 'ataque', 'posicionando');
@@ -396,7 +402,9 @@ test('simulacao: todos os alvos dentro do campo ao longo de 60 s', () => {
   sim.avancar(60);
   for (const s of sim.historico()) {
     for (const j of s.jogadores) {
-      assert.ok(j.alvo.x >= 0 && j.alvo.x <= L && j.alvo.y >= 0 && j.alvo.y <= W, `${j.id} t=${s.t}`);
+      // Quem vai na bola (B7, B8) mira o ponto de interceptação, que pode estar na margem de 3 m (D15).
+      const m = j.estado === 'disputando' ? CAMPO_MARGEM : 0;
+      assert.ok(j.alvo.x >= -m && j.alvo.x <= L + m && j.alvo.y >= -m && j.alvo.y <= W + m, `${j.id} t=${s.t}`);
     }
   }
 });

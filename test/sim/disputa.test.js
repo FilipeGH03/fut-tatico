@@ -165,9 +165,14 @@ test('bola parada no pe de quem tem controle maximo e dominada em poucos segundo
   const { sim, interno } = nova({ casa: esquemaCom('4-3-3', 8, { controle: 1 }) });
   posicionar(interno, 'casa-8', 30, 20);
   Object.assign(interno.bola, { x: 30.3, y: 20 });
-  sim.avancar(3);
-  assert.equal(sim.estado().bola.dono, 'casa-8');
-  assert.equal(sim.estado().posse, 'casa');
+  // Com a bola dominada ele joga (B8: passa, conduz ou chuta): basta ter dominado em algum momento.
+  let dominou = false;
+  for (let i = 0; i < 3 * 60 && !dominou; i++) {
+    sim.passo();
+    const e = sim.estado();
+    dominou = e.bola.dono === 'casa-8' && e.posse === 'casa';
+  }
+  assert.ok(dominou);
 });
 
 test('probabilidadeDesarme: sobe com desarme, cai com controle do portador, fica nos limites', () => {

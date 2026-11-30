@@ -4,7 +4,7 @@ import { criarAleatorio } from '../nucleo/aleatorio.js';
 import { BOLA, JOGADOR, TEMPO } from '../nucleo/campo.js';
 import { paraMetros, validarEsquema } from '../nucleo/esquema.js';
 import { limitarAoCampoMetros } from '../nucleo/util.js';
-import { criarBola, passoBola } from './bola.js';
+import { criarBola, lancar, passoBola } from './bola.js';
 import { criarJogador, limitarAoCampoComMargem, passoJogadores } from './jogador.js';
 import {
   ALTURA_DOMINIO,
@@ -15,6 +15,7 @@ import {
   tentarDesarme,
   tentarDominio,
 } from './ia/disputa.js';
+import { TEMPO_MIN_POSSE, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
 import { ordensDefensivas } from './ia/marcacao.js';
 import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime } from './ia/posicionamento.js';
 import {
@@ -55,6 +56,15 @@ import {
  * a menos de 1,2 m tenta o desarme (`desarme` contra `controle`), com intervalo
  * entre tentativas. O desarme gera `desarme` e `recuperacao`; bola solta ou passe
  * interceptado dominado pelo outro time gera `recuperacao`.
+ *
+ * IA com a bola (B8, `ia/com-bola.js`): a cada passo de IA, o portador com a bola
+ * em jogo há pelo menos `TEMPO_MIN_POSSE` s decide: chuta perto da área com
+ * ângulo, passa para o companheiro de melhor pontuação (seta do técnico,
+ * progressão, risco de interceptação, distância) se ela superar o limiar, ou
+ * conduz para o espaço livre. O toque sai com erro de execução sorteado pelo
+ * gerador com seed e é registrado (`registrarPasse`, `registrarChute`). Enquanto
+ * o passe rola, quem vai na bola pelo time do passe é o destinatário, no modo sem
+ * frenagem (D12).
  *
  * @typedef {import('../nucleo/esquema.js').Esquema} Esquema
  * @typedef {import('../nucleo/esquema.js').JogadorEsquema} JogadorEsquema
@@ -291,6 +301,11 @@ export function criarNucleoSimulacao(opcoes) {
   const proximaTentativa = new Map();
   /** Instante (s) a partir do qual cada jogador pode tentar outro desarme. */
   const proximoDesarme = new Map();
+  /** Instante (s) em que o dono atual passou a ter a bola (B8: só passa ou chuta depois de `TEMPO_MIN_POSSE`). */
+  let inicioPosse = 0;
+  /** Alvo de condução do dono decidido neste passo de IA (B8), ou null. */
+  /** @type {{ x: number, y: number } | null} */
+  let alvoConducao = null;
   /** Posição da bola no fim do passo anterior: ponta inicial do segmento que cruza a linha. */
   const ultima = { x: bola.x, y: bola.y, z: bola.z };
 
@@ -407,6 +422,7 @@ export function criarNucleoSimulacao(opcoes) {
     cobrador.estado = 'reposicao';
     cobrador.passagem = false;
     dono = cobrador.id;
+    inicioPosse = passos / TEMPO.fisicaHz;
     ultimoToque = { id: cobrador.id, time: cobrador.time };
     semImpedimento = rep.fase === 'lateral' || rep.fase === 'escanteio' || rep.fase === 'tiro_meta';
     if (rep.fase !== 'saida') {
@@ -483,6 +499,7 @@ export function criarNucleoSimulacao(opcoes) {
     const mudouTime = recuperou || (ultimoToque !== null && ultimoToque.time !== a.time);
     tocar(a);
     dono = a.id;
+    inicioPosse = passos / TEMPO.fisicaHz;
     bola.z = BOLA.raio;
     bola.vz = 0;
     bola.quiques = 0;
@@ -630,6 +647,52 @@ export function criarNucleoSimulacao(opcoes) {
     });
   }
 
+  /**
+   * @param {Atleta} a
+   * @returns {import('./ia/com-bola.js').JogadorIA}
+   */
+  function paraIA(a) {
+    const c = a.corpo;
+    return { id: a.id, num: a.num, funcao: a.funcao, x: c.x, y: c.y, vx: c.vx, vy: c.vy, velMax: c.velMax, aceleracao: c.aceleracao };
+  }
+
+  /**
+   * IA com a bola (B8): o dono da bola em jogo chuta, passa ou conduz. O passe e
+   * o chute saem já neste passo (com erro de execução); a condução vira o alvo
+   * do dono em `decidirAlvos`.
+   */
+  function agirComBola() {
+    alvoConducao = null;
+    if (dono === null || pausa || fase !== 'jogo') return;
+    if (passos / TEMPO.fisicaHz - inicioPosse < TEMPO_MIN_POSSE - 1e-9) return;
+    const a = atleta(dono);
+    const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
+    const adversarios = atletas.filter((x) => x.time !== a.time).map(paraIA);
+    const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios });
+    if (decisao.tipo === 'conduzir') {
+      alvoConducao = decisao.alvo;
+      return;
+    }
+    const origem = { x: bola.x, y: bola.y };
+    const pressao = pressaoSobre(a.corpo, adversarios);
+    if (decisao.tipo === 'chute') {
+      const ex = executarToque(
+        { toque: 'chute', origem, alvo: decisao.alvo, atributo: a.esquema.atributos.finalizacao, pressao },
+        aleatorio,
+      );
+      lancar(bola, ex.velocidade, ex.angulo, ex.direcao);
+      registrarChute({ de: a.id, xDest: decisao.alvo.x, yDest: decisao.alvo.y });
+      return;
+    }
+    const { opcao } = decisao;
+    const ex = executarToque(
+      { toque: opcao.toque, origem, alvo: opcao.alvo, atributo: a.esquema.atributos.passe, pressao },
+      aleatorio,
+    );
+    lancar(bola, ex.velocidade, ex.angulo, ex.direcao);
+    registrarPasse({ de: a.id, para: opcao.para, xDest: opcao.alvo.x, yDest: opcao.alvo.y });
+  }
+
   /** IA de posicionamento: cada jogador vai para o alvo da fase do time. */
   function decidirAlvos() {
     const t = passos / TEMPO.fisicaHz;
@@ -650,6 +713,11 @@ export function criarNucleoSimulacao(opcoes) {
           bola,
         )
       : { casa: null, visitante: null };
+    // Passe rolando: pelo time do passe, quem vai na bola é o destinatário (D12, sem frenagem).
+    if (solta && passePendente && passePendente.para !== null) {
+      const receptor = atleta(passePendente.para);
+      if (receptor.id !== passePendente.de) perseguidores[receptor.time] = receptor.id;
+    }
     const ordens = {
       casa: ordensDoTime('casa', alvos.casa, perseguidores),
       visitante: ordensDoTime('visitante', alvos.visitante, perseguidores),
@@ -666,6 +734,12 @@ export function criarNucleoSimulacao(opcoes) {
         a.alvo = pontoDeInterceptacao(a.corpo, bola);
         a.estado = 'disputando';
         a.passagem = true;
+        continue;
+      }
+      if (a.id === dono && alvoConducao) {
+        // B8: o dono conduz para o espaço (chegada com freio: o alvo anda junto a cada decisão).
+        a.alvo = { x: alvoConducao.x, y: alvoConducao.y };
+        a.estado = 'com_bola';
         continue;
       }
       const ordem = ordens[a.time].get(a.num);
@@ -749,7 +823,10 @@ export function criarNucleoSimulacao(opcoes) {
     ultima.z = bola.z;
     // A posse é vigiada a cada passo, para a transição contar do instante exato da perda.
     atualizarMemoriaFases(memoriaFases, posse(), passos / TEMPO.fisicaHz);
-    if (passos % PASSOS_POR_IA === 0) decidirAlvos();
+    if (passos % PASSOS_POR_IA === 0) {
+      agirComBola();
+      decidirAlvos();
+    }
     // O snapshot final (fase fim) entra sempre, mesmo fora da grade de 0,1 s (D13);
     // na grade ele já é o snapshot regular, sem duplicar.
     if (passos % PASSOS_POR_HIST === 0 || fase === 'fim') registrarHistorico();

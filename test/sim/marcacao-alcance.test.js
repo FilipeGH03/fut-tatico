@@ -154,6 +154,8 @@ function saidaDeBola(visitante, seed, segundos) {
   const snaps = [];
   for (let i = 0; i < segundos * 60; i++) {
     prender();
+    // O zagueiro segura a bola (B8 passaria depois de TEMPO_MIN_POSSE): renova o domínio enquanto ela é dele.
+    if (sim.estado().bola.dono === id) interno.dominar(id);
     sim.passo();
     const e = sim.estado();
     if (Math.round(e.t * 60) % 6 === 0) snaps.push(e);
