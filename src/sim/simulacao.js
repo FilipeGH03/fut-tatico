@@ -1,7 +1,7 @@
 // @ts-check
 
 import { criarAleatorio } from '../nucleo/aleatorio.js';
-import { BOLA, CAMPO, JOGADOR, TEMPO } from '../nucleo/campo.js';
+import { BOLA, JOGADOR, TEMPO } from '../nucleo/campo.js';
 import { paraMetros, validarEsquema } from '../nucleo/esquema.js';
 import { limitarAoCampoMetros } from '../nucleo/util.js';
 import { criarBola, passoBola } from './bola.js';
