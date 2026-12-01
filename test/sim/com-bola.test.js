@@ -405,3 +405,16 @@ test('simulacao: passe so fica sem resultado se for o ultimo (o passador que ret
     assert.deepEqual(calados.map((e) => e.t), [], `seed ${seed}: passes sem resultado antes do ultimo`);
   }
 });
+
+// ------------------------------------------------------------------ B21: passe garantido na saida
+
+test('passeObrigatorio sem nenhum passe pontuado: passa ao companheiro mais proximo atras da bola', () => {
+  // Todos impedidos (adiante da bola e do penultimo adversario): nenhuma opcao pontuada.
+  const companheiros = [J('casa-9', 102, 30), J('casa-10', 103, 40)];
+  const e = entrada({ portador: J('casa-8', 60, 34), companheiros, adversarios: LONGE });
+  assert.equal(pontuarPasses(e).length, 0);
+  assert.equal(decidirComBola(e).tipo, 'conduzir');
+  const d = decidirComBola({ ...e, passeObrigatorio: true });
+  assert.equal(d.tipo, 'passe');
+  assert.equal(d.opcao.para, 'casa-9');
+});

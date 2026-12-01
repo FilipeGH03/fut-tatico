@@ -518,6 +518,11 @@ export function decidirComBola(entrada) {
     return { tipo: 'chute', alvo, distancia: Math.hypot(alvo.x - portador.x, alvo.y - portador.y) };
   }
   const opcoes = pontuarPasses(entrada);
+  if (opcoes.length === 0 && passeObrigatorio) {
+    // B21 (D23): sem nenhum passe pontuado, o cobrador ainda passa (o primeiro toque é sempre um passe).
+    const reserva = passeDeReserva(entrada);
+    if (reserva) return { tipo: 'passe', opcao: reserva };
+  }
   if (opcoes.length > 0 && (passeObrigatorio || entrada.semProgresso === true || opcoes[0].pontuacao >= LIMIAR_PASSE)) {
     return { tipo: 'passe', opcao: opcoes[0] };
   }
@@ -528,6 +533,33 @@ export function decidirComBola(entrada) {
     return { tipo: 'passe', opcao: opcoes[0] };
   }
   return { tipo: 'conduzir', alvo: melhorQueSai ?? melhor };
+}
+
+/**
+ * Passe de reserva da saída de bola: o companheiro mais próximo atrás da bola (na direção de
+ * ataque); se ninguém está atrás, o mais próximo. `null` sem companheiros.
+ * @param {EntradaComBola} entrada
+ * @returns {OpcaoPasse | null}
+ */
+function passeDeReserva({ time, portador, companheiros }) {
+  const outros = companheiros.filter((c) => c.id !== portador.id);
+  const atras = outros.filter((c) => xAtaque(time, c.x) <= xAtaque(time, portador.x));
+  const lista = atras.length > 0 ? atras : outros;
+  /** @type {JogadorIA | null} */
+  let melhor = null;
+  let menor = Infinity;
+  for (const c of lista) {
+    const d = Math.hypot(c.x - portador.x, c.y - portador.y);
+    if (d < menor) {
+      menor = d;
+      melhor = c;
+    }
+  }
+  if (!melhor) return null;
+  const alvo = limitarAoCampoMetros({ x: melhor.x, y: melhor.y });
+  const origem = { x: portador.x, y: portador.y };
+  const toque = escolherToque(time, origem, alvo);
+  return { para: melhor.id, num: melhor.num, toque, alvo, distancia: menor, risco: 0, pontuacao: 0 };
 }
 
 /**

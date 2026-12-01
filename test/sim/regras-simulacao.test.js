@@ -85,6 +85,7 @@ test('gol: depois da pausa o outro time faz a saída de bola no centro, e o jogo
   const passe = porTipo(sim, 'passe').find((e) => e.t > tGol);
   assert.ok(passe, 'o cobrador passa');
   assert.equal(passe.de, dono.id);
+  assert.equal(passe.time, 'visitante', 'o passe da saída é de quem sofreu o gol');
 });
 
 test('gol do visitante (para x < 0) e gol contra contam para quem ataca o gol', () => {
@@ -446,4 +447,11 @@ test('gol perto do fim: o jogo termina em fim sem erro mesmo durante a pausa', (
   assert.equal(sim.terminou(), true);
   assert.equal(sim.estado().fase, 'fim');
   assert.deepEqual(sim.estado().placar, { casa: 1, visitante: 0 });
+});
+
+test('B21: o README descreve a saída de bola e não fala em bola solta no início', async () => {
+  const { readFileSync } = await import('node:fs');
+  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+  assert.match(readme, /Saída de bola/);
+  assert.doesNotMatch(readme, /bola solta/i);
 });

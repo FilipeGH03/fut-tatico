@@ -29,6 +29,10 @@ Um arquivo só: `node --test test/nucleo/aleatorio.test.js`.
 - `test/<area>/*.test.js`: testes; `test/fixtures/`: dados de teste.
 - `tools/simular.js`: roda uma partida sem tela.
 
+## Saída de bola
+
+A partida começa em fase `saida`: bola parada no centro, com o jogador de linha da casa mais perto do centro como cobrador, durante 1 s. O primeiro toque é sempre um passe (mesmo sem nenhum passe pontuado, ele passa ao companheiro mais próximo atrás da bola). Depois de um gol vale o mesmo, e cobra o time que sofreu o gol.
+
 ## Regras
 
 - `src/nucleo`, `src/sim` e `src/analise` não usam DOM nem `localStorage`.
