@@ -27,9 +27,12 @@ import { limitarAoCampoMetros } from '../../nucleo/util.js';
  *   o alvo de posicionamento do marcador) é marcado pelo lado do gol: o marcador
  *   fica entre ele e o centro do próprio gol, a {@link DISTANCIA_MARCACAO} m do
  *   adversário. Cada adversário tem no máximo um marcador por zona, e quem já
- *   tem marcador individual ou é pressionado (o portador, se alguém o tem ao
- *   alcance) fica fora das zonas
- *   ({@link atribuirZonas}). Sem ninguém livre na zona, o marcador posiciona.
+ *   tem marcador individual fica fora das zonas ({@link atribuirZonas}). Sem
+ *   ninguém livre na zona, o marcador posiciona.
+ * - Portador (D20): ir no portador é pressão, por qualquer motivo. Quem tem a
+ *   bola (em jogo ou na reposição) fica sempre fora das zonas: só vai nele quem
+ *   pressiona, isto é, quem o tem ao alcance do seu alvo. A marcação individual
+ *   não muda: o marcador segue o seu homem mesmo com a bola.
  *
  * Quem vai marcar pelo lado do gol vindo de trás do adversário (ou do lado dele)
  * contorna: enquanto não está ao menos {@link LIMIAR_FRENTE} m à frente dele,
@@ -62,6 +65,7 @@ import { limitarAoCampoMetros } from '../../nucleo/util.js';
  * @property {ReadonlyArray<Posicionado>} adversarios corpos do time que ataca
  * @property {ReadonlyMap<number, Ponto>} base alvos de posicionamento (B5) do time que defende
  * @property {Posicionado | null} portador adversário com a bola em jogo (`null`: ninguém a pressionar)
+ * @property {number | null} [comBola] id do esquema do adversário que tem a bola, em jogo ou na reposição (fica fora das zonas, D20); padrão: o do `portador`
  * @property {ReadonlySet<number>} [ocupados] ids do esquema que já têm ordem (disputa, reposição): ficam de fora
  */
 
@@ -240,7 +244,16 @@ export function escolherPressionadores(candidatos, portador, pressao) {
  * @param {EntradaDefesa} entrada
  * @returns {Map<number, OrdemDefensiva>} id do esquema → ordem
  */
-export function ordensDefensivas({ esquema, time, jogadores, adversarios, base, portador, ocupados = new Set() }) {
+export function ordensDefensivas({
+  esquema,
+  time,
+  jogadores,
+  adversarios,
+  base,
+  portador,
+  comBola = portador?.num ?? null,
+  ocupados = new Set(),
+}) {
   /** @type {Map<number, OrdemDefensiva>} */
   const ordens = new Map();
   const gol = golProprio(time);
@@ -297,9 +310,10 @@ export function ordensDefensivas({ esquema, time, jogadores, adversarios, base, 
     }
   }
 
-  // O portador pressionado fica fora das zonas; sem ninguém ao alcance (D18) ele pode ser marcado.
-  const pressionado = portador !== null && pressionam.size > 0 ? portador.num : null;
-  const naZona = adversarios.filter((a) => !individuais.has(a.num) && a.num !== pressionado);
+  // D20: ir no portador é pressão. Quem tem a bola fica sempre fora das zonas: em
+  // jogo, quem o tem ao alcance (D18) já entrou na escolha dos pressionadores e
+  // quem não tem não vai nele; na reposição ninguém pressiona.
+  const naZona = adversarios.filter((a) => !individuais.has(a.num) && a.num !== portador?.num && a.num !== comBola);
   for (const [num, marcado] of atribuirZonas(zonas, naZona)) {
     ordens.set(num, marcar(num, marcado));
   }

@@ -54,7 +54,9 @@ import {
  * `pressao` ≥ 0,7; `estado = "pressionando"`, sem frenagem, D12), desde que o
  * portador esteja a até 8 + 32·`pressao` m do seu alvo de posicionamento (D18); quem cobre um
  * pressionador ocupa a vaga dele (`"cobrindo"`); os demais marcam por zona ou
- * individualmente pelo lado do gol (`"marcando"`) ou posicionam. Disputa da bola
+ * individualmente pelo lado do gol (`"marcando"`) ou posicionam. Ir no portador é
+ * pressão (D20): o adversário com a bola, em jogo ou na reposição, fica fora das
+ * zonas. Disputa da bola
  * solta e reposição vêm antes de tudo isso.
  *
  * Domínio, disputa e desarme (B7, `ia/disputa.js`): com a bola solta só o
@@ -658,6 +660,7 @@ export function criarNucleoSimulacao(opcoes) {
    */
   function ordensDoTime(time, base, perseguidores) {
     if (memoriaFases.ultimaPosse !== oposto(time)) return new Map();
+    const donoAtleta = dono !== null ? atleta(dono) : null;
     const doTime = atletas.filter((a) => a.time === time);
     const ocupados = new Set(
       doTime
@@ -673,6 +676,7 @@ export function criarNucleoSimulacao(opcoes) {
       adversarios: atletas.filter((a) => a.time !== time).map(dePosicao),
       base,
       portador: portadorAtleta && portadorAtleta.time !== time ? dePosicao(portadorAtleta) : null,
+      comBola: donoAtleta && donoAtleta.time !== time ? donoAtleta.num : null,
       ocupados,
     });
   }

@@ -75,7 +75,7 @@ test('ordensDefensivas: o mais proximo fora do alcance nao pressiona; pressiona 
   assert.notEqual(o.get(2)?.estado, 'pressionando');
 });
 
-test('ordensDefensivas: ninguem ao alcance -> ninguem pressiona, ninguem cobre, e o portador pode ser marcado por zona', () => {
+test('ordensDefensivas: ninguem ao alcance -> ninguem pressiona, ninguem cobre, e o portador nao e marcado por zona (D20)', () => {
   const e = entradaCasa((s) => {
     s.time.pressao = 0;
     s.jogadores.find((j) => j.id === 7).cobre = 6;
@@ -88,9 +88,7 @@ test('ordensDefensivas: ninguem ao alcance -> ninguem pressiona, ninguem cobre, 
   const o = ordensDefensivas({ ...e, adversarios: [portador], portador });
   assert.deepEqual(pressionando(o), []);
   assert.equal([...o.values()].filter((v) => v.estado === 'cobrindo').length, 0);
-  const marcadores = [...o].filter(([, v]) => v.estado === 'marcando');
-  assert.equal(marcadores.length, 1, 'o portador livre e marcado por uma zona');
-  assert.equal(marcadores[0][1].passagem, false);
+  assert.equal(o.size, 0, 'D20: o portador fora do alcance fica fora das zonas');
 
   // Com alcance (pressão 0,3: ~17,6 m) o mesmo portador é pressionado e sai das zonas.
   e.esquema.time.pressao = 0.3;
