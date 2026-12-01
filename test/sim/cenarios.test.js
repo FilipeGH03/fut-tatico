@@ -4,6 +4,7 @@ import { listarCenarios, montarCenario, obterCenario } from '../../src/sim/cenar
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import { criarEsquema, FORMACOES, paraMetros } from '../../src/nucleo/esquema.js';
 import { CAMPO, JOGADOR } from '../../src/nucleo/campo.js';
+import { restringirNaSaida } from '../../src/sim/regras.js';
 
 const IDS = ['saida_goleiro', 'ataque_posicional', 'contra_ataque_3v2', 'pressao_alta', 'partida'];
 const M = JOGADOR.margemCampo + 1e-9;
@@ -106,7 +107,7 @@ test('esquema invalido continua lancando em qualquer cenario', () => {
   }
 });
 
-test('partida: comeca em saida, bola no centro com um cobrador da casa, os demais na foto de defesa', () => {
+test('partida: comeca em saida, bola no centro com um cobrador da casa, os demais na foto de defesa (no proprio campo e os visitantes fora do circulo central, D25)', () => {
   for (const f of FORMACOES) {
     const casa = criarEsquema(f);
     const visitante = criarEsquema('4-4-2');
@@ -123,7 +124,8 @@ test('partida: comeca em saida, bola no centro com um cobrador da casa, os demai
     const esperado = { ...foto(casa, 'casa', 'defesa'), ...foto(visitante, 'visitante', 'defesa') };
     for (const j of e.jogadores) {
       if (j.id === dono) continue;
-      assert.deepEqual({ x: j.x, y: j.y }, esperado[j.id], `${f} ${j.id}`);
+      // D25: a foto de defesa vale onde já é permitida; quem a tem no campo adversário ou no círculo central é recolocado.
+      assert.deepEqual({ x: j.x, y: j.y }, restringirNaSaida(esperado[j.id], j.time, j.time !== 'casa'), `${f} ${j.id}`);
     }
   }
 });

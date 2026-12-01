@@ -37,6 +37,7 @@ import {
   detectarSaida,
   estaImpedido,
   oposto,
+  restringirNaSaida,
   saidaDoGol,
 } from './regras.js';
 
@@ -316,6 +317,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   let pausa = null;
   /** B16: true entre a saída de bola e o primeiro toque do cobrador: esse toque é um passe (nunca chute nem condução). */
   let passeNaSaida = false;
+  /** B25 (D25): quem cobra a saída de bola enquanto o primeiro toque não vem (todos os outros ficam no próprio campo e os adversários fora do círculo central); null fora da saída. */
+  /** @type {Atleta | null} */
+  let cobradorDaSaida = null;
   /** true enquanto o próximo toque é o primeiro depois de lateral, escanteio ou tiro de meta (sem impedimento). */
   let semImpedimento = false;
   /** @type {Evento | null} passe ainda rolando (resultado null) */
@@ -473,11 +477,39 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     inicioPosse = passos / TEMPO.fisicaHz;
     ultimoToque = { id: cobrador.id, time: cobrador.time };
     passeNaSaida = rep.fase === 'saida';
+    cobradorDaSaida = passeNaSaida ? cobrador : null;
+    if (passeNaSaida) forcarPosicaoDaSaida();
     semImpedimento = rep.fase === 'lateral' || rep.fase === 'escanteio' || rep.fase === 'tiro_meta';
     if (rep.fase !== 'saida') {
       emitir({ tipo: rep.fase, time: rep.time, de: cobrador.id, x: rep.x, y: rep.y });
     }
     pausa = { fim: passos + PASSOS_PAUSA_REPOSICAO, cobrador, proxima: null };
+  }
+
+  /**
+   * B25 (D25): time que cobra a saída de bola que vem aí ou que está parada (pausa do gol, pausa da saída e
+   * até o primeiro toque), ou null se não há saída em andamento.
+   * @returns {Time | null}
+   */
+  function timeDaSaida() {
+    if (cobradorDaSaida) return cobradorDaSaida.time;
+    return pausa && pausa.proxima && pausa.proxima.fase === 'saida' ? pausa.proxima.time : null;
+  }
+
+  /**
+   * B25 (D25): até o primeiro toque da saída de bola, ninguém está no campo adversário e os adversários de quem
+   * cobra ficam fora do círculo central. O alvo de cada um já respeita isso (decidirAlvos); aqui o corpo é
+   * recolocado se um empurrão de colisão, a inércia ou o ponto de partida o tiraram do lugar. O cobrador fica
+   * na bola, dentro do próprio campo.
+   */
+  function forcarPosicaoDaSaida() {
+    if (!cobradorDaSaida) return;
+    for (const a of atletas) {
+      const c = a.corpo;
+      const p = a === cobradorDaSaida ? restringirNaSaida(c, a.time, false, 0) : restringirNaSaida(c, a.time, a.time !== cobradorDaSaida.time);
+      c.x = p.x;
+      c.y = p.y;
+    }
   }
 
   /** Fim da pausa: começa a próxima reposição (saída depois do gol) ou volta ao jogo. */
@@ -535,6 +567,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     }
     ultimoToque = { id: a.id, time: a.time };
     passeNaSaida = false;
+    cobradorDaSaida = null;
     // Quem dá o toque não tenta dominar (nem vai atrás) a própria bola logo em seguida.
     proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
     semImpedimento = false;
@@ -869,6 +902,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     };
     for (const a of atletas) {
       a.passagem = false;
+      if (cobradorDaSaida === a) {
+        // B25: o cobrador da saída fica na bola até o primeiro toque (que é o passe).
+        a.alvo = { x: bola.x, y: bola.y };
+        a.estado = pausa ? 'reposicao' : 'com_bola';
+        continue;
+      }
       if (pausa && pausa.cobrador === a) {
         // Quem repõe fica na bola até ela voltar a rolar.
         a.alvo = a.alvo ?? { x: bola.x, y: bola.y };
@@ -922,6 +961,13 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     for (const a of atletas) {
       if (a.alvo) a.alvo = limitarAoCampoComMargem(a.alvo);
     }
+    // B25 (D25): na saída de bola (pausa do gol inclusive) o alvo de todo jogador fica no próprio campo e, para os adversários de quem cobra, fora do círculo central.
+    const timeSaida = timeDaSaida();
+    if (timeSaida !== null) {
+      for (const a of atletas) {
+        if (a.alvo && a !== cobradorDaSaida) a.alvo = restringirNaSaida(a.alvo, a.time, a.time !== timeSaida);
+      }
+    }
   }
 
   /** @returns {Snapshot} */
@@ -960,6 +1006,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   function passo() {
     if (terminou()) return;
     passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem));
+    forcarPosicaoDaSaida();
     const portador = dono !== null && !pausa ? atleta(dono) : null;
     // B18: o goleiro com a bola na mão não leva a bola além das linhas (nem para o próprio gol).
     if (portador && portador.funcao === 'goleiro') conterComBola(portador.corpo);

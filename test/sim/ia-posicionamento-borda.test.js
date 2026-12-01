@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime, linhaDefensiva } from '../../src/sim/ia/posicionamento.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
+import { restringirNaSaida } from '../../src/sim/regras.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
@@ -72,7 +73,11 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
         // O goleiro tem a posição própria da B9 (ia/goleiro.js).
         if (j.time !== lado || j.funcao === 'goleiro' || ['reposicao', 'com_bola', 'disputando', 'marcando', 'pressionando', 'cobrindo'].includes(j.estado)) continue;
         // O alvo foi decidido com a bola de até 0,1 s atrás: tolera o deslize de 1 tick.
-        const perto = opcoes.some((o) => Math.hypot(o.get(j.num).x - j.alvo.x, o.get(j.num).y - j.alvo.y) < 3);
+        // D25: até o primeiro toque da saída de bola o alvo de cada fase é recolocado no próprio campo (e, para quem não cobra, fora do círculo central).
+        const perto = opcoes.some((o) => {
+          const p = o.get(j.num);
+          return [p, restringirNaSaida(p, lado, false), restringirNaSaida(p, lado, true)].some((q) => Math.hypot(q.x - j.alvo.x, q.y - j.alvo.y) < 3);
+        });
         assert.ok(perto, `${j.id} t=${s.t} alvo ${j.alvo.x},${j.alvo.y} nao bate com nenhuma fase`);
         conferidos++;
       }

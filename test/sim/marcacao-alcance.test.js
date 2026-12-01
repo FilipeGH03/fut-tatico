@@ -11,6 +11,7 @@ import {
 } from '../../src/sim/ia/marcacao.js';
 import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
+import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
@@ -144,7 +145,8 @@ function saidaDeBola(visitante, seed, segundos) {
   const casa = criarEsquema('4-4-2');
   for (const j of casa.jogadores) j.atributos.controle = 1;
   for (const j of visitante.jogadores) j.atributos.desarme = 0;
-  const { sim, interno } = criarNucleoSimulacao({ casa, visitante, seed, duracao: 300 });
+  // Sem saída de bola (D25 recolocaria o visitante no próprio campo): o início supõe os dois times na foto de defesa.
+  const { sim, interno } = criarNucleoBolaSolta({ casa, visitante, seed, duracao: 300 });
   const id = `casa-${casa.jogadores.find((j) => j.funcao === 'zagueiro').id}`;
   const prender = () => Object.assign(interno.corpo(id), { x: 12, y: 24, vx: 0, vy: 0 });
   prender();

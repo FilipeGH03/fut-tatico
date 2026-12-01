@@ -31,7 +31,7 @@ Um arquivo só: `node --test test/nucleo/aleatorio.test.js`.
 
 ## Saída de bola
 
-A partida começa em fase `saida`: bola parada no centro, com o jogador de linha da casa mais perto do centro como cobrador, durante 1 s. O primeiro toque é sempre um passe (mesmo sem nenhum passe pontuado, ele passa ao companheiro mais próximo atrás da bola). Depois de um gol vale o mesmo, e cobra o time que sofreu o gol.
+A partida começa em fase `saida`: bola parada no centro, com o jogador de linha da casa mais perto do centro como cobrador, durante 1 s. O primeiro toque é sempre um passe (mesmo sem nenhum passe pontuado, ele passa ao companheiro mais próximo atrás da bola). Depois de um gol vale o mesmo, e cobra o time que sofreu o gol. Até o primeiro toque (pausa do gol, pausa da saída e o instante do passe), todos ficam no próprio campo e os adversários de quem cobra ficam fora do círculo central (9,15 m da bola): o alvo de cada jogador é recolocado (`restringirNaSaida`, `src/sim/regras.js`) e o corpo também, se algo o tirou do lugar.
 
 ## Regras
 

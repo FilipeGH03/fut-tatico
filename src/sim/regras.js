@@ -43,6 +43,9 @@ export const PAUSA_GOL = 3;
 /** Centro do campo (metros): onde a bola é colocada na saída de bola. */
 export const CENTRO = Object.freeze({ x: CAMPO.comprimento / 2, y: CAMPO.largura / 2 });
 
+/** Folga (m) de B25 (D25): quem se posiciona na saída de bola fica este tanto para dentro do próprio campo e do lado de fora do círculo central. */
+export const MARGEM_SAIDA = 0.3;
+
 /**
  * O outro time.
  * @param {Time} t
@@ -201,4 +204,30 @@ export function estaImpedido(time, bola, recebedor, adversarios) {
   const a = adversarios.map((j) => xAtaque(time, j.x)).sort((p, q) => q - p);
   // a[0] é o último adversário (o mais perto da própria linha de fundo); a[1], o penúltimo.
   return r > a[1];
+}
+
+/**
+ * Posição permitida na saída de bola (D25, B25): todos ficam no próprio campo (com a folga
+ * `margem` da linha do meio) e, sendo adversário de quem cobra, também fora do círculo central
+ * (9,15 m + `margem`). Quem já está num lugar permitido não se move; senão vai ao ponto mais
+ * próximo: primeiro para dentro do campo, depois, se ficou no círculo, para trás pelo eixo x
+ * até a borda dele.
+ *
+ * @param {{ x: number, y: number }} p ponto em metros
+ * @param {Time} time time do jogador
+ * @param {boolean} adversarioDoCobrador true se o jogador é do time que não cobra a saída
+ * @param {number} [margem]
+ * @returns {{ x: number, y: number }}
+ */
+export function restringirNaSaida(p, time, adversarioDoCobrador, margem = MARGEM_SAIDA) {
+  const lado = time === 'casa' ? -1 : 1;
+  const limite = CENTRO.x + lado * margem;
+  let x = lado < 0 ? Math.min(p.x, limite) : Math.max(p.x, limite);
+  const y = p.y;
+  if (adversarioDoCobrador) {
+    const raio = CAMPO.circuloCentralRaio + margem;
+    const dy = y - CENTRO.y;
+    if (Math.hypot(x - CENTRO.x, dy) < raio) x = CENTRO.x + lado * Math.sqrt(Math.max(0, raio * raio - dy * dy));
+  }
+  return { x, y };
 }
