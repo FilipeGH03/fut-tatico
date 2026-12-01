@@ -23,6 +23,9 @@ import { passoBola } from '../bola.js';
  *   repõe (a IA com a bola, B8, faz o passe).
  * - Dentro da própria grande área o goleiro com a bola não é desarmado
  *   ({@link naPropriaArea}).
+ * - Com a bola na mão o goleiro não passa das linhas do campo
+ *   ({@link conterComBola}): a bola segura por ele nunca cruza a linha de fundo
+ *   nem vira gol sem autor (B18).
  *
  * Referencial: as contas são feitas com o gol em x = 0 (o da casa); o visitante
  * é espelhado ({@link espelhar}).
@@ -64,6 +67,44 @@ export const FATOR_DISTANCIA_MIN = 0.5;
 
 /** Tempo (s) que o goleiro segura a bola antes de repor. */
 export const TEMPO_SEGURAR_GOLEIRO = 1.5;
+
+/** Folga (m) para dentro das linhas do campo que o goleiro com a bola na mão respeita. */
+export const MARGEM_COM_BOLA = 0.5;
+
+/**
+ * Mantém o goleiro com a bola na mão dentro do campo (B18): leva o corpo para
+ * dentro das linhas, com {@link MARGEM_COM_BOLA} m de folga, e zera a componente
+ * da velocidade que ainda o empurra para fora. Muta o corpo no lugar. Sem isso, o
+ * goleiro que pega o chute em corrida e freia devagar leva a bola (que acompanha
+ * o dono) para além da linha de fundo, e o gol sai sem autor.
+ *
+ * @param {{ x: number, y: number, vx: number, vy: number }} corpo
+ * @returns {boolean} true se o corpo foi movido
+ */
+export function conterComBola(corpo) {
+  const xMax = CAMPO.comprimento - MARGEM_COM_BOLA;
+  const yMax = CAMPO.largura - MARGEM_COM_BOLA;
+  let moveu = false;
+  if (corpo.x < MARGEM_COM_BOLA) {
+    corpo.x = MARGEM_COM_BOLA;
+    corpo.vx = Math.max(corpo.vx, 0);
+    moveu = true;
+  } else if (corpo.x > xMax) {
+    corpo.x = xMax;
+    corpo.vx = Math.min(corpo.vx, 0);
+    moveu = true;
+  }
+  if (corpo.y < MARGEM_COM_BOLA) {
+    corpo.y = MARGEM_COM_BOLA;
+    corpo.vy = Math.max(corpo.vy, 0);
+    moveu = true;
+  } else if (corpo.y > yMax) {
+    corpo.y = yMax;
+    corpo.vy = Math.min(corpo.vy, 0);
+    moveu = true;
+  }
+  return moveu;
+}
 
 /**
  * Espelha um ponto (ou vetor de posição) para o referencial da casa: o gol

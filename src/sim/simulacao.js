@@ -20,6 +20,7 @@ import { TEMPO_MIN_POSSE, decidirComBola, executarToque, pressaoSobre } from './
 import {
   ALCANCE_DEFESA,
   TEMPO_SEGURAR_GOLEIRO,
+  conterComBola,
   momentoDeDefender,
   naPropriaArea,
   pontoDeDefesa,
@@ -866,6 +867,8 @@ export function criarNucleoSimulacao(opcoes) {
     if (terminou()) return;
     passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem));
     const portador = dono !== null && !pausa ? atleta(dono) : null;
+    // B18: o goleiro com a bola na mão não leva a bola além das linhas (nem para o próprio gol).
+    if (portador && portador.funcao === 'goleiro') conterComBola(portador.corpo);
     if (pausa) {
       // Reposição ou gol: a bola espera parada no ponto.
     } else if (portador) {
