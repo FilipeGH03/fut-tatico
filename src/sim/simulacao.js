@@ -16,7 +16,7 @@ import {
   tentarDesarme,
   tentarDominio,
 } from './ia/disputa.js';
-import { TEMPO_MIN_POSSE, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
+import { TEMPO_MIN_POSSE, TEMPO_PARADO_MAX, VELOCIDADE_PARADO, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
 import {
   ALCANCE_DEFESA,
   TEMPO_SEGURAR_GOLEIRO,
@@ -334,6 +334,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   const proximoDesarme = new Map();
   /** Instante (s) em que o dono atual passou a ter a bola (B8: só passa ou chuta depois de `TEMPO_MIN_POSSE`). */
   let inicioPosse = 0;
+  /** Instante (s) em que o dono atual parou com a bola (B20), ou null se ele está em movimento. */
+  /** @type {number | null} */
+  let inicioParado = null;
   /** Alvo de condução do dono decidido neste passo de IA (B8), ou null. */
   /** @type {{ x: number, y: number } | null} */
   let alvoConducao = null;
@@ -723,13 +726,22 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    */
   function agirComBola() {
     alvoConducao = null;
-    if (dono === null || pausa || fase !== 'jogo') return;
+    if (dono === null || pausa || fase !== 'jogo') {
+      inicioParado = null;
+      return;
+    }
     const a = atleta(dono);
+    // B20: quanto tempo o dono está parado com a bola (a contagem recomeça a cada troca de dono).
+    const agora = passos / TEMPO.fisicaHz;
+    if (inicioParado !== null && inicioParado < inicioPosse) inicioParado = null;
+    if (Math.hypot(a.corpo.vx, a.corpo.vy) >= VELOCIDADE_PARADO) inicioParado = null;
+    else if (inicioParado === null) inicioParado = agora;
+    const semProgresso = inicioParado !== null && agora - inicioParado >= TEMPO_PARADO_MAX - 1e-9;
     const espera = a.funcao === 'goleiro' ? TEMPO_SEGURAR_GOLEIRO : TEMPO_MIN_POSSE;
     if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) return;
     const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
     const adversarios = atletas.filter((x) => x.time !== a.time).map(paraIA);
-    const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios, passeObrigatorio: passeNaSaida });
+    const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios, passeObrigatorio: passeNaSaida, semProgresso });
     if (decisao.tipo === 'conduzir') {
       alvoConducao = decisao.alvo;
       return;

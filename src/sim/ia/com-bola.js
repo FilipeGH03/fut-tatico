@@ -27,6 +27,13 @@ import { estaImpedido, xAtaque } from '../regras.js';
  *    {@link LIMIAR_PASSE} (o goleiro passa sempre para o melhor).
  * 3. Condução: sem passe acima do limiar, conduz {@link PASSO_CONDUCAO} m para o
  *    espaço livre ({@link alvoDeConducao}).
+ *    Canto sem saída (B20): se o portador já parou ({@link VELOCIDADE_PARADO}) e a condução não leva
+ *    a lugar nenhum (o melhor alvo fica a menos de {@link DESLOC_MIN_CONDUCAO} m dele, como na quina
+ *    do campo) e há passe possível, ele passa para o melhor mesmo abaixo do limiar (recua ou cruza)
+ *    em vez de ficar parado com a bola; sem passe possível, conduz na direção que mais o tira do canto.
+ *    Portador parado (B20): se a simulação avisa que ele está há {@link TEMPO_PARADO_MAX} s
+ *    sem se mover ({@link VELOCIDADE_PARADO}), por qualquer motivo (companheiro na frente,
+ *    marcador, linha), ele também passa para o melhor.
  *
  * O toque ({@link escolherToque}) segue a tabela do IDEIA.md (`TOQUES` de
  * `campo.js`): passe curto rasteiro até {@link DIST_LANCAMENTO} m, lançamento
@@ -58,6 +65,8 @@ import { estaImpedido, xAtaque } from '../regras.js';
  * @property {JogadorEsquema} esquema jogador do esquema do portador (setas, estilo, atributos)
  * @property {ReadonlyArray<JogadorIA>} companheiros sem o portador
  * @property {ReadonlyArray<JogadorIA>} adversarios os 11, com o goleiro
+ * @property {boolean} [semProgresso] B20: o portador está parado com a bola há {@link TEMPO_PARADO_MAX} s;
+ *   passa para o melhor companheiro mesmo abaixo do limiar (chute perto do gol continua valendo)
  * @property {boolean} [passeObrigatorio] saída de bola (B16): o primeiro toque é um passe para o melhor
  *   companheiro, sem chute nem condução (como o goleiro)
  *
@@ -82,6 +91,11 @@ import { estaImpedido, xAtaque } from '../regras.js';
 
 /** Tempo (s) mínimo com a bola antes de passar ou chutar (domínio e olhada). */
 export const TEMPO_MIN_POSSE = 0.3;
+
+/** Portador parado (B20): abaixo desta velocidade (m/s) ele não está progredindo com a bola. */
+export const VELOCIDADE_PARADO = 0.5;
+/** Portador parado (B20): depois deste tempo (s) parado com a bola ele passa para o melhor, mesmo abaixo do limiar. */
+export const TEMPO_PARADO_MAX = 1.5;
 
 /** Pontuação mínima do melhor passe para passar (abaixo, conduz). */
 export const LIMIAR_PASSE = 0.4;
@@ -154,6 +168,8 @@ export const DIRECOES_CONDUCAO = Object.freeze([0, -30, 30, -60, 60, -90, 90]);
 export const ESPACO_MAX = 8;
 /** Distância (m) das linhas que o alvo da condução respeita. */
 export const MARGEM_CONDUCAO = 1;
+/** Deslocamento mínimo (m) do alvo da condução; abaixo disso o portador está sem saída (B20). */
+export const DESLOC_MIN_CONDUCAO = 2;
 
 /** Erro de execução: desvio-padrão da direção (rad), da velocidade (fração) e do ângulo vertical (graus) na base. */
 export const ERRO_DIRECAO = 0.06;
@@ -502,10 +518,16 @@ export function decidirComBola(entrada) {
     return { tipo: 'chute', alvo, distancia: Math.hypot(alvo.x - portador.x, alvo.y - portador.y) };
   }
   const opcoes = pontuarPasses(entrada);
-  if (opcoes.length > 0 && (passeObrigatorio || opcoes[0].pontuacao >= LIMIAR_PASSE)) {
+  if (opcoes.length > 0 && (passeObrigatorio || entrada.semProgresso === true || opcoes[0].pontuacao >= LIMIAR_PASSE)) {
     return { tipo: 'passe', opcao: opcoes[0] };
   }
-  return { tipo: 'conduzir', alvo: alvoDeConducao(time, portador, adversarios) };
+  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios);
+  // B20: parou num canto sem saída (a melhor condução não o leva a lugar nenhum): passa para o melhor, mesmo abaixo do limiar.
+  const chegou = Math.hypot(portador.vx, portador.vy) < VELOCIDADE_PARADO;
+  if (opcoes.length > 0 && chegou && Math.hypot(melhor.x - portador.x, melhor.y - portador.y) < DESLOC_MIN_CONDUCAO) {
+    return { tipo: 'passe', opcao: opcoes[0] };
+  }
+  return { tipo: 'conduzir', alvo: melhorQueSai ?? melhor };
 }
 
 /**
@@ -513,16 +535,35 @@ export function decidirComBola(entrada) {
  * {@link DIRECOES_CONDUCAO} (em relação à direção de ataque), com mais espaço
  * livre e avanço: `0,5·avanço/PASSO + min(adversário mais perto, ESPACO_MAX)/ESPACO_MAX`.
  * O ponto fica a {@link MARGEM_CONDUCAO} m das linhas. Empate: a primeira direção.
+ * Se o melhor ponto fica a menos de {@link DESLOC_MIN_CONDUCAO} m do portador (encostado
+ * na linha ou no canto, B20), vale o melhor entre os que se afastam pelo menos isso, quando houver.
  * @param {Time} time
  * @param {Ponto} portador
  * @param {ReadonlyArray<Ponto>} adversarios
  * @returns {Ponto}
  */
 export function alvoDeConducao(time, portador, adversarios) {
+  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios);
+  return melhorQueSai ?? melhor;
+}
+
+/**
+ * Avalia as direções da condução ({@link alvoDeConducao}): `melhor` é o de maior nota (pode ficar
+ * colado no portador, no canto) e `melhorQueSai` o de maior nota entre os que se afastam pelo menos
+ * {@link DESLOC_MIN_CONDUCAO} m (null se nenhum se afasta, ou se o melhor já se afasta).
+ * @param {Time} time
+ * @param {Ponto} portador
+ * @param {ReadonlyArray<Ponto>} adversarios
+ * @returns {{ melhor: Ponto, melhorQueSai: Ponto | null }}
+ */
+function avaliarConducao(time, portador, adversarios) {
   const base = time === 'casa' ? 0 : Math.PI;
   /** @type {Ponto} */
   let melhor = { x: portador.x, y: portador.y };
   let melhorNota = -Infinity;
+  /** @type {Ponto | null} */
+  let melhorQueSai = null;
+  let melhorNotaQueSai = -Infinity;
   for (const graus of DIRECOES_CONDUCAO) {
     const ang = base + (graus * Math.PI) / 180;
     const p = {
@@ -537,8 +578,13 @@ export function alvoDeConducao(time, portador, adversarios) {
       melhorNota = nota;
       melhor = p;
     }
+    if (Math.hypot(p.x - portador.x, p.y - portador.y) >= DESLOC_MIN_CONDUCAO && nota > melhorNotaQueSai + 1e-12) {
+      melhorNotaQueSai = nota;
+      melhorQueSai = p;
+    }
   }
-  return melhor;
+  const colado = Math.hypot(melhor.x - portador.x, melhor.y - portador.y) < DESLOC_MIN_CONDUCAO;
+  return { melhor, melhorQueSai: colado ? melhorQueSai : null };
 }
 
 /**

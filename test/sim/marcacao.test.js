@@ -488,6 +488,8 @@ test('cobertura (simulacao): o coberto sai para pressionar e quem cobre ocupa a 
 
   for (let i = 0; i < 6 * 60; i++) {
     for (const [id, p] of fixos) fixar(interno, id, p.x, p.y);
+    // B20: o portador fixado ficaria parado e passaria a bola; o teste o faz segurá-la renovando o domínio.
+    interno.dominar('visitante-10');
     sim.passo();
   }
   e = sim.estado();
