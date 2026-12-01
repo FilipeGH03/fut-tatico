@@ -2,9 +2,10 @@
 
 import { criarAleatorio } from '../nucleo/aleatorio.js';
 import { BOLA, JOGADOR, TEMPO } from '../nucleo/campo.js';
-import { paraMetros, validarEsquema } from '../nucleo/esquema.js';
+import { validarEsquema } from '../nucleo/esquema.js';
 import { limitarAoCampoMetros } from '../nucleo/util.js';
 import { criarBola, lancar, passoBola } from './bola.js';
+import { montarCenario, obterCenario } from './cenarios.js';
 import { criarJogador, limitarAoCampoComMargem, passoJogadores } from './jogador.js';
 import {
   ALTURA_DOMINIO,
@@ -192,21 +193,9 @@ const PASSOS_POR_IA = Math.round(TEMPO.fisicaHz / IA_HZ);
 /** Passos de física por snapshot do histórico. */
 const PASSOS_POR_HIST = Math.round(TEMPO.fisicaHz / HIST_HZ);
 
-/** Posição da bola na saída de bola (metros): centro do campo. */
-const CENTRO = Object.freeze({ x: 52.5, y: 34 });
-
 /** Passos de física por pausa de reposição / de gol. */
 const PASSOS_PAUSA_REPOSICAO = Math.round(PAUSA_REPOSICAO * TEMPO.fisicaHz);
 const PASSOS_PAUSA_GOL = Math.round(PAUSA_GOL * TEMPO.fisicaHz);
-
-/**
- * Cenários conhecidos pela simulação. A montagem dos demais (contrato 1.5)
- * entra com B10; hoje só a partida corrida existe.
- * @type {Readonly<Record<string, { duracaoPadrao: number }>>}
- */
-const CENARIOS = Object.freeze({
-  partida: Object.freeze({ duracaoPadrao: 300 }),
-});
 
 /** @typedef {'casa' | 'visitante'} Time */
 /** @type {ReadonlyArray<Time>} */
@@ -245,7 +234,7 @@ export function criarSimulacao(opcoes) {
 export function criarNucleoSimulacao(opcoes) {
   const o = opcoes ?? /** @type {OpcoesSimulacao} */ ({});
   const cenario = o.cenario ?? 'partida';
-  const def = Object.prototype.hasOwnProperty.call(CENARIOS, cenario) ? CENARIOS[cenario] : null;
+  const def = obterCenario(cenario);
   if (!def) throw new Error(`Cenário desconhecido: ${String(cenario)}.`);
 
   const seed = o.seed ?? 0;
@@ -269,12 +258,15 @@ export function criarNucleoSimulacao(opcoes) {
   // Todo sorteio (domínio, desarme) passa por aqui: mesma seed, mesma partida.
   const aleatorio = criarAleatorio(seed);
 
+  // B10: início do cenário (contrato 1.5): posição dos 22, bola e dono.
+  const inicio = montarCenario(cenario, esquemas);
+
   /** @type {Atleta[]} */
   const atletas = [];
   for (const time of TIMES) {
     const ordenados = [...esquemas[time].jogadores].sort((a, b) => a.id - b.id);
     for (const j of ordenados) {
-      const p = paraMetros(j.posicoes.defesa, time);
+      const p = inicio.posicoes[`${time}-${j.id}`];
       atletas.push({
         id: `${time}-${j.id}`,
         time,
@@ -290,9 +282,9 @@ export function criarNucleoSimulacao(opcoes) {
   }
   const corpos = atletas.map((a) => a.corpo);
 
-  const bola = criarBola({ x: CENTRO.x, y: CENTRO.y });
+  const bola = criarBola({ x: inicio.bola.x, y: inicio.bola.y });
   /** @type {string | null} */
-  let dono = null;
+  let dono = inicio.dono;
   let fase = 'jogo';
   const placar = { casa: 0, visitante: 0 };
   /** @type {Evento[]} */
@@ -303,7 +295,7 @@ export function criarNucleoSimulacao(opcoes) {
   let passos = 0;
 
   /** @type {{ id: string, time: Time } | null} quem tocou na bola por último */
-  let ultimoToque = null;
+  let ultimoToque = inicio.dono === null ? null : { id: inicio.dono, time: /** @type {Time} */ (inicio.dono.split('-')[0]) };
   /**
    * Pausa de reposição em andamento (a bola fica parada no ponto até `fim`).
    * @type {{ fim: number, cobrador: Atleta | null, proxima: Reposicao | null } | null}
@@ -317,6 +309,9 @@ export function criarNucleoSimulacao(opcoes) {
   let chutePendente = null;
   /** Quem teve a bola por último e quando cada time a perdeu (fase de posicionamento). */
   const memoriaFases = criarMemoriaFases();
+  // B10: quem começa com a bola já tem a posse; quem a acabou de perder começa em transição.
+  atualizarMemoriaFases(memoriaFases, posse(), 0);
+  if (inicio.perdeuPosse) memoriaFases.perdeu[inicio.perdeuPosse] = 0;
   /** Instante (s) a partir do qual cada jogador pode tentar dominar de novo (depois de uma tentativa ou de um toque). */
   const proximaTentativa = new Map();
   /** Instante (s) a partir do qual cada jogador pode tentar outro desarme. */
