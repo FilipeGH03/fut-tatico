@@ -58,6 +58,8 @@ import { estaImpedido, xAtaque } from '../regras.js';
  * @property {JogadorEsquema} esquema jogador do esquema do portador (setas, estilo, atributos)
  * @property {ReadonlyArray<JogadorIA>} companheiros sem o portador
  * @property {ReadonlyArray<JogadorIA>} adversarios os 11, com o goleiro
+ * @property {boolean} [passeObrigatorio] saída de bola (B16): o primeiro toque é um passe para o melhor
+ *   companheiro, sem chute nem condução (como o goleiro)
  *
  * @typedef {object} OpcaoPasse
  * @property {string} para id do companheiro
@@ -492,14 +494,15 @@ export function alvoDoChute(time, portador, adversarios) {
 export function decidirComBola(entrada) {
   const { time, portador, esquema, adversarios } = entrada;
   const goleiro = portador.funcao === 'goleiro';
+  const passeObrigatorio = goleiro || entrada.passeObrigatorio === true;
   const gol = golAdversario(time);
   const distGol = Math.hypot(gol.x - portador.x, gol.y - portador.y);
-  if (!goleiro && distGol <= distanciaChute(esquema.estilo.chute) && anguloDoGol(time, portador) >= ANGULO_MIN_CHUTE) {
+  if (!passeObrigatorio && distGol <= distanciaChute(esquema.estilo.chute) && anguloDoGol(time, portador) >= ANGULO_MIN_CHUTE) {
     const alvo = alvoDoChute(time, portador, adversarios);
     return { tipo: 'chute', alvo, distancia: Math.hypot(alvo.x - portador.x, alvo.y - portador.y) };
   }
   const opcoes = pontuarPasses(entrada);
-  if (opcoes.length > 0 && (goleiro || opcoes[0].pontuacao >= LIMIAR_PASSE)) {
+  if (opcoes.length > 0 && (passeObrigatorio || opcoes[0].pontuacao >= LIMIAR_PASSE)) {
     return { tipo: 'passe', opcao: opcoes[0] };
   }
   return { tipo: 'conduzir', alvo: alvoDeConducao(time, portador, adversarios) };

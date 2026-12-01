@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { criarNucleoSimulacao, criarSimulacao } from '../../src/sim/simulacao.js';
+import { criarSimulacao } from '../../src/sim/simulacao.js';
+import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
@@ -9,10 +10,9 @@ const FASES = ['saida', 'jogo', 'lateral', 'escanteio', 'tiro_meta', 'tiro_livre
 const CHAVES_EVENTO = ['t', 'tipo', 'time', 'de', 'para', 'x', 'y', 'xDest', 'yDest', 'resultado'];
 
 function nova(extra = {}) {
-  return criarNucleoSimulacao({
+  return criarNucleoBolaSolta({
     casa: criarEsquema('4-3-3'),
     visitante: retranca541(),
-    cenario: 'partida',
     seed: 42,
     duracao: 300,
     ...extra,
@@ -81,7 +81,10 @@ test('gol: depois da pausa o outro time faz a saída de bola no centro, e o jogo
   assert.deepEqual(s.placar, { casa: 1, visitante: 0 });
   rodarSegundos(sim, 1.1);
   assert.equal(sim.estado().fase, 'jogo');
-  assert.equal(sim.estado().posse, 'visitante');
+  // B16: o primeiro toque da saida de bola e um passe do cobrador (a bola pode estar a caminho do companheiro).
+  const passe = porTipo(sim, 'passe').find((e) => e.t > tGol);
+  assert.ok(passe, 'o cobrador passa');
+  assert.equal(passe.de, dono.id);
 });
 
 test('gol do visitante (para x < 0) e gol contra contam para quem ataca o gol', () => {

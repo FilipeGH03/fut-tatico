@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { criarNucleoSimulacao, criarSimulacao, DT, IA_HZ, HIST_HZ } from '../../src/sim/simulacao.js';
+import { criarSimulacao, DT, IA_HZ, HIST_HZ } from '../../src/sim/simulacao.js';
+import { criarNucleoBolaSolta, criarSimulacaoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
@@ -10,11 +11,11 @@ import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
 const FASES = ['saida', 'jogo', 'lateral', 'escanteio', 'tiro_meta', 'tiro_livre', 'gol', 'fim'];
 const ESTADOS = ['posicionando', 'marcando', 'cobrindo', 'pressionando', 'disputando', 'com_bola', 'transicao', 'reposicao'];
 
+/** Partida com a bola solta no centro (fixture explícita: a partida de verdade começa em `saida`, B16). */
 function nova(extra = {}) {
-  return criarSimulacao({
+  return criarSimulacaoBolaSolta({
     casa: criarEsquema('4-3-3'),
     visitante: retranca541(),
-    cenario: 'partida',
     seed: 42,
     duracao: 300,
     ...extra,
@@ -225,7 +226,7 @@ test('jogadores vem em ordem de id mesmo com o esquema embaralhado', () => {
 test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento da fase de transicao (B5)', () => {
   const casa = criarEsquema('4-3-3');
   const visitante = retranca541();
-  const e = criarSimulacao({ casa, visitante, seed: 1 }).estado();
+  const e = criarSimulacaoBolaSolta({ casa, visitante, seed: 1 }).estado();
   const alvos = alvosDoTime(casa, 'casa', 'transicao', e.bola);
   for (const j of casa.jogadores) {
     const s = e.jogadores.find((x) => x.id === `casa-${j.id}`);
@@ -250,10 +251,9 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento
 test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', () => {
   // Com marcação e pressão (B6) a partida não para: depois de 60 s de jogo a bola
   // fica parada no alto (ninguém domina) por 15 s e todos os alvos se assentam.
-  const { sim, interno } = criarNucleoSimulacao({
+  const { sim, interno } = criarNucleoBolaSolta({
     casa: criarEsquema('4-3-3'),
     visitante: retranca541(),
-    cenario: 'partida',
     seed: 42,
     duracao: 300,
   });
@@ -282,10 +282,9 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
 });
 
 test('zonas sem oscilacao (B15): seed 42, 4-3-3 x 5-4-1, bola parada no alto: depois de 5 s ninguem fora da disputa alterna marcando/posicionando', () => {
-  const { sim, interno } = criarNucleoSimulacao({
+  const { sim, interno } = criarNucleoBolaSolta({
     casa: criarEsquema('4-3-3'),
     visitante: retranca541(),
-    cenario: 'partida',
     seed: 42,
     duracao: 300,
   });

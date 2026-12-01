@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
+import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
@@ -25,7 +25,7 @@ function esquemaCom(formacao, id, atributos) {
 }
 
 function nova({ casa = criarEsquema('4-3-3'), visitante = retranca541(), seed = 42, duracao = 300 } = {}) {
-  return criarNucleoSimulacao({ casa, visitante, cenario: 'partida', seed, duracao });
+  return criarNucleoBolaSolta({ casa, visitante, seed, duracao });
 }
 
 /** Põe o jogador em (x, y), parado. */

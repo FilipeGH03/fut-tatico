@@ -16,6 +16,7 @@ import {
 } from '../../src/sim/ia/marcacao.js';
 import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
+import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
@@ -374,7 +375,7 @@ test('individual (simulacao): segue o alvo a ~1,5 m pelo lado do gol enquanto el
 function primeiraDecisao(pressao, seed, ondePortador) {
   const casa = criarEsquema('4-4-2');
   casa.time.pressao = pressao;
-  const { sim, interno } = criarNucleoSimulacao({ casa, visitante: criarEsquema('4-4-2'), seed, duracao: 300 });
+  const { sim, interno } = criarNucleoBolaSolta({ casa, visitante: criarEsquema('4-4-2'), seed, duracao: 300 });
   sim.avancar(0.2);
   fixar(interno, 'visitante-10', ondePortador.x, ondePortador.y);
   interno.dominar('visitante-10');
@@ -455,7 +456,7 @@ test('cobertura (simulacao): o coberto sai para pressionar e quem cobre ocupa a 
   // O portador não perde a bola no teste (chance mínima de desarme).
   for (const j of casa.jogadores) j.atributos.desarme = 0;
   for (const j of visitante.jogadores) j.atributos.controle = 1;
-  const { sim, interno } = criarNucleoSimulacao({ casa, visitante, seed: 2, duracao: 300 });
+  const { sim, interno } = criarNucleoBolaSolta({ casa, visitante, seed: 2, duracao: 300 });
   // Casa na defesa (posse do visitante há mais de 3 s), visitantes longe.
   interno.dominar('visitante-2');
   sim.passo(); // a posse do visitante entra na memória das fases

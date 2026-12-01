@@ -19,6 +19,8 @@ import { limitar } from '../nucleo/util.js';
  * @property {{ x: number, y: number }} bola metros
  * @property {string | null} dono id de quem começa com a bola (`null` = bola solta)
  * @property {Time | null} perdeuPosse time que acaba de perder a bola (começa na fase de transição), ou `null`
+ * @property {Time | null} [saida] time que faz a saída de bola no centro (a partida começa na fase `saida`, com a bola
+ *   no centro e o cobrador escolhido pela simulação); `null` ou ausente = começa em jogo
  *
  * @typedef {object} Cenario
  * @property {string} id
@@ -209,13 +211,17 @@ function pressaoAlta(/** @type {Record<Time, Esquema>} */ esquemas) {
   });
 }
 
-/** Partida corrida: os dois times na foto de defesa e a bola solta no centro (os dois disputam a saída). */
+/**
+ * Partida corrida (B16): saída de bola de verdade. Os dois times na foto de defesa, a bola no centro e a casa faz a
+ * saída (fase `saida`): a simulação põe o cobrador da casa na bola, como em qualquer reposição.
+ */
 function partida(/** @type {Record<Time, Esquema>} */ esquemas) {
   return /** @type {InicioCenario} */ ({
     posicoes: posicionar(esquemas, { casa: 'defesa', visitante: 'defesa' }),
     bola: { x: CENTRO.x, y: CENTRO.y },
     dono: null,
     perdeuPosse: null,
+    saida: 'casa',
   });
 }
 

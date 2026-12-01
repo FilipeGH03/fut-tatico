@@ -12,6 +12,7 @@ import {
   xLinha,
 } from '../../src/sim/ia/posicionamento.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
+import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema, FORMACOES, paraMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS, retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
@@ -236,7 +237,7 @@ test('altura da linha (D16): mexer em alturaLinha muda a simulacao', () => {
   const rodar = (alturaLinha) => {
     const casa = criarEsquema('4-4-2');
     casa.time.alturaLinha = alturaLinha;
-    const { sim } = criarNucleoSimulacao({ casa, visitante: ESQUEMAS_PRONTOS.posse433(), seed: 4, duracao: 40 });
+    const { sim } = criarNucleoBolaSolta({ casa, visitante: ESQUEMAS_PRONTOS.posse433(), seed: 4, duracao: 40 });
     sim.avancar(40);
     return sim.historico();
   };
@@ -302,7 +303,7 @@ test('fase do time: comeca em transicao; posse → ataque; perder → transicao 
 test('simulacao: ao perder a posse a casa usa a foto de transicao por N s e depois a de defesa', () => {
   const casa = criarEsquema('4-3-3');
   const visitante = retranca541();
-  const { sim, interno } = criarNucleoSimulacao({ casa, visitante, seed: 3, duracao: 60 });
+  const { sim, interno } = criarNucleoBolaSolta({ casa, visitante, seed: 3, duracao: 60 });
   const doTime = (e, time) => e.jogadores.filter((j) => j.time === time);
   // Os alvos são decididos a 10 Hz: compara no passo da IA (a bola com dono anda entre eles).
   const noTickIA = () => {

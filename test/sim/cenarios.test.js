@@ -106,16 +106,52 @@ test('esquema invalido continua lancando em qualquer cenario', () => {
   }
 });
 
-test('partida: bola solta no centro, fase jogo, os dois times na foto de defesa', () => {
-  const casa = criarEsquema('4-3-3');
-  const visitante = criarEsquema('4-4-2');
-  const e = criarSimulacao({ casa, visitante, cenario: 'partida' }).estado();
-  assert.equal(e.fase, 'jogo');
-  assert.equal(e.bola.dono, null);
-  assert.equal(e.posse, null);
-  assert.deepEqual([e.bola.x, e.bola.y], [CAMPO.comprimento / 2, CAMPO.largura / 2]);
-  const esperado = { ...foto(casa, 'casa', 'defesa'), ...foto(visitante, 'visitante', 'defesa') };
-  for (const j of e.jogadores) assert.deepEqual({ x: j.x, y: j.y }, esperado[j.id], j.id);
+test('partida: comeca em saida, bola no centro com um cobrador da casa, os demais na foto de defesa', () => {
+  for (const f of FORMACOES) {
+    const casa = criarEsquema(f);
+    const visitante = criarEsquema('4-4-2');
+    const e = criarSimulacao({ casa, visitante, cenario: 'partida' }).estado();
+    assert.equal(e.fase, 'saida', f);
+    assert.deepEqual([e.bola.x, e.bola.y], [CAMPO.comprimento / 2, CAMPO.largura / 2], f);
+    assert.equal(e.posse, 'casa', f);
+    const dono = e.bola.dono;
+    assert.match(dono, /^casa-\d+$/, f);
+    const cobrador = porId(e)[dono];
+    assert.notEqual(cobrador.funcao, 'goleiro', f);
+    assert.equal(cobrador.estado, 'reposicao', f);
+    assert.deepEqual([cobrador.x, cobrador.y], [CAMPO.comprimento / 2, CAMPO.largura / 2], f);
+    const esperado = { ...foto(casa, 'casa', 'defesa'), ...foto(visitante, 'visitante', 'defesa') };
+    for (const j of e.jogadores) {
+      if (j.id === dono) continue;
+      assert.deepEqual({ x: j.x, y: j.y }, esperado[j.id], `${f} ${j.id}`);
+    }
+  }
+});
+
+test('partida: o primeiro toque da saida de bola e um passe do cobrador (varias formacoes e seeds)', () => {
+  for (const f of FORMACOES) {
+    for (const seed of [1, 2, 3, 42]) {
+      const sim = criar('partida', { casa: criarEsquema(f), seed, duracao: 20 });
+      const dono = sim.estado().bola.dono;
+      sim.avancar(6);
+      const ev = sim.eventos();
+      assert.ok(ev.length > 0, `${f} seed ${seed}: sem evento`);
+      assert.equal(ev[0].tipo, 'passe', `${f} seed ${seed}`);
+      assert.equal(ev[0].de, dono, `${f} seed ${seed}`);
+      assert.equal(ev[0].time, 'casa', `${f} seed ${seed}`);
+      assert.ok(ev[0].t >= 1 - 1e-9, `${f} seed ${seed}: o passe sai depois da pausa da saida`);
+    }
+  }
+});
+
+test('partida: a fase saida dura a pausa da reposicao e depois volta a jogo', () => {
+  const sim = criar('partida', { duracao: 20 });
+  assert.equal(sim.estado().fase, 'saida');
+  sim.avancar(0.5);
+  assert.equal(sim.estado().fase, 'saida');
+  assert.equal(sim.eventos().length, 0);
+  sim.avancar(1);
+  assert.equal(sim.estado().fase, 'jogo');
 });
 
 test('saida_goleiro: bola com o goleiro da casa, visitante na foto de defesa', () => {

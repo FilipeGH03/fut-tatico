@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
+import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
 import { lancar } from '../../src/sim/bola.js';
@@ -292,7 +293,7 @@ test('naPropriaArea: so vale dentro da grande area do proprio time (com folga op
 test('bola lenta rolando para o goleiro: ele a domina e a segura', () => {
   let dominou = 0;
   for (let seed = 1; seed <= 20; seed++) {
-    const { sim, interno } = criarNucleoSimulacao({ casa: criarEsquema('4-3-3'), visitante: visitanteComGoleiro(1), seed, duracao: 30 });
+    const { sim, interno } = criarNucleoBolaSolta({ casa: criarEsquema('4-3-3'), visitante: visitanteComGoleiro(1), seed, duracao: 30 });
     interno.registrarToque('visitante-4');
     interno.bola.x = 99;
     interno.bola.y = 34;

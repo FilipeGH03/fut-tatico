@@ -232,10 +232,14 @@ export function criarSimulacao(opcoes) {
  * Cria a simulação junto com os ganchos internos (`Interno`). Não é contrato:
  * serve à IA que dá toques na bola e aos testes das regras.
  *
+ * `ajusteInicio` (só testes, B16) troca o início montado pelo cenário: os testes que precisam
+ * da bola solta no centro (sem saída de bola) o pedem pela fixture `test/fixtures/bola-solta.js`.
+ *
  * @param {OpcoesSimulacao} opcoes
+ * @param {(inicio: import('./cenarios.js').InicioCenario) => import('./cenarios.js').InicioCenario} [ajusteInicio]
  * @returns {{ sim: Simulacao, interno: Interno }}
  */
-export function criarNucleoSimulacao(opcoes) {
+export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   const o = opcoes ?? /** @type {OpcoesSimulacao} */ ({});
   const cenario = o.cenario ?? 'partida';
   const def = obterCenario(cenario);
@@ -263,7 +267,7 @@ export function criarNucleoSimulacao(opcoes) {
   const aleatorio = criarAleatorio(seed);
 
   // B10: início do cenário (contrato 1.5): posição dos 22, bola e dono.
-  const inicio = montarCenario(cenario, esquemas);
+  const inicio = ajusteInicio ? ajusteInicio(montarCenario(cenario, esquemas)) : montarCenario(cenario, esquemas);
 
   /** @type {Atleta[]} */
   const atletas = [];
@@ -305,6 +309,8 @@ export function criarNucleoSimulacao(opcoes) {
    * @type {{ fim: number, cobrador: Atleta | null, proxima: Reposicao | null } | null}
    */
   let pausa = null;
+  /** B16: true entre a saída de bola e o primeiro toque do cobrador: esse toque é um passe (nunca chute nem condução). */
+  let passeNaSaida = false;
   /** true enquanto o próximo toque é o primeiro depois de lateral, escanteio ou tiro de meta (sem impedimento). */
   let semImpedimento = false;
   /** @type {Evento | null} passe ainda rolando (resultado null) */
@@ -333,6 +339,11 @@ export function criarNucleoSimulacao(opcoes) {
   let alvoConducao = null;
   /** Posição da bola no fim do passo anterior: ponta inicial do segmento que cruza a linha. */
   const ultima = { x: bola.x, y: bola.y, z: bola.z };
+  // B16: a partida começa na fase `saida`: bola no centro e o cobrador (da casa) já com ela, como depois de um gol.
+  if (inicio.saida) {
+    iniciarReposicao({ fase: 'saida', time: inicio.saida, x: inicio.bola.x, y: inicio.bola.y });
+    atualizarMemoriaFases(memoriaFases, posse(), 0);
+  }
 
   /** @returns {Time | null} */
   function posse() {
@@ -449,6 +460,7 @@ export function criarNucleoSimulacao(opcoes) {
     dono = cobrador.id;
     inicioPosse = passos / TEMPO.fisicaHz;
     ultimoToque = { id: cobrador.id, time: cobrador.time };
+    passeNaSaida = rep.fase === 'saida';
     semImpedimento = rep.fase === 'lateral' || rep.fase === 'escanteio' || rep.fase === 'tiro_meta';
     if (rep.fase !== 'saida') {
       emitir({ tipo: rep.fase, time: rep.time, de: cobrador.id, x: rep.x, y: rep.y });
@@ -507,6 +519,7 @@ export function criarNucleoSimulacao(opcoes) {
       chutePendente = null;
     }
     ultimoToque = { id: a.id, time: a.time };
+    passeNaSaida = false;
     // Quem dá o toque não tenta dominar (nem vai atrás) a própria bola logo em seguida.
     proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
     semImpedimento = false;
@@ -716,7 +729,7 @@ export function criarNucleoSimulacao(opcoes) {
     if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) return;
     const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
     const adversarios = atletas.filter((x) => x.time !== a.time).map(paraIA);
-    const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios });
+    const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios, passeObrigatorio: passeNaSaida });
     if (decisao.tipo === 'conduzir') {
       alvoConducao = decisao.alvo;
       return;
