@@ -55,6 +55,7 @@ import { limitar01 } from './util.js';
  * @property {number | null} cobre
  * @property {Passe[]} passes
  * @property {Estilo} estilo
+ * @property {Escanteio} [escanteio] onde vai no escanteio a favor (D27); ausente = padrão pela função
  */
 
 /**
@@ -74,6 +75,8 @@ import { limitar01 } from './util.js';
  * @property {JogadorEsquema[]} jogadores
  */
 
+/** @typedef {'area' | 'entrada' | 'fica'} Escanteio */
+
 /** @typedef {'casa' | 'visitante'} Lado */
 
 /** Tamanho máximo do nome do esquema, após trim (D17). */
@@ -90,6 +93,33 @@ export const FUNCOES = Object.freeze([
 ]);
 
 export const ESTILO_SOMA_TOLERANCIA = 0.01;
+
+/** Valores aceitos em `escanteio` (D27). */
+export const ESCANTEIOS = Object.freeze(['area', 'entrada', 'fica']);
+
+/** @type {Readonly<Record<string, Escanteio>>} */
+const ESCANTEIO_PADRAO = Object.freeze({
+  atacante: 'area',
+  ponta: 'area',
+  zagueiro: 'area',
+  meia: 'entrada',
+  goleiro: 'fica',
+  lateral: 'fica',
+  volante: 'fica',
+});
+
+/**
+ * Onde o jogador vai no escanteio a favor: o campo `escanteio` ou, se ausente,
+ * o padrão da função (D27).
+ * @param {{ funcao: string, escanteio?: string }} jogador
+ * @returns {Escanteio}
+ */
+export function funcaoEscanteio(jogador) {
+  if (jogador.escanteio !== undefined && ESCANTEIOS.includes(jogador.escanteio)) {
+    return /** @type {Escanteio} */ (jogador.escanteio);
+  }
+  return ESCANTEIO_PADRAO[jogador.funcao] ?? 'fica';
+}
 
 /**
  * Posição-base (fase de transição) de cada jogador por formação: [funcao, x, y].
@@ -464,6 +494,14 @@ function validarJogador(j, ids, erros) {
     }
   } else {
     erros.push(`${rotulo}: falta o estilo.`);
+  }
+
+  if (j.escanteio !== undefined) {
+    if (!ESCANTEIOS.includes(j.escanteio)) {
+      erros.push(`${rotulo}: escanteio "${String(j.escanteio)}" inválido (use ${ESCANTEIOS.join(', ')}).`);
+    } else if (j.funcao === 'goleiro' && j.escanteio !== 'fica') {
+      erros.push(`${rotulo}: o goleiro só pode ter escanteio "fica".`);
+    }
   }
 }
 
