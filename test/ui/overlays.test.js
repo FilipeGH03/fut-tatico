@@ -23,6 +23,8 @@ import { estatisticas } from '../../src/analise/estatisticas.js';
 function partida(segundos = 20, seed = 42) {
   const sim = criarSimulacao({ casa: criarEsquema('4-3-3'), visitante: criarEsquema('4-4-2'), seed, duracao: 120 });
   sim.avancar(segundos);
+  // B24: com o domínio do passe (D24) a bola pode estar solta (passe rolando) nesse instante; os testes querem um dono.
+  for (let i = 0; i < 600 && sim.estado().bola.dono === null; i++) sim.passo();
   return sim;
 }
 

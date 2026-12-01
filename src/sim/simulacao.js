@@ -13,6 +13,7 @@ import {
   INTERVALO_TENTATIVA,
   escolherPerseguidores,
   pontoDeInterceptacao,
+  sortearEspirro,
   tentarDesarme,
   tentarDominio,
 } from './ia/disputa.js';
@@ -67,7 +68,10 @@ import {
  * Quem fica a menos de 0,8 m dela e abaixo de 2 m tenta dominar (chance pelo
  * `controle`, pela velocidade relativa e pela altura); com portador, o adversário
  * a menos de 1,2 m tenta o desarme (`desarme` contra `controle`), com intervalo
- * entre tentativas. O desarme gera `desarme` e `recuperacao`; bola solta ou passe
+ * entre tentativas. O destinatário de um passe rolando (D24) tenta a cada passo de
+ * física, com a velocidade da bola pesando menos; se a bola sai do raio sem ser dominada,
+ * ela espirra e para a 1–3 m dele (sorteio com seed), sem dono, e o passe fecha `errado`.
+ * O desarme gera `desarme` e `recuperacao`; bola solta ou passe
  * interceptado dominado pelo outro time gera `recuperacao`.
  *
  * IA com a bola (B8, `ia/com-bola.js`): a cada passo de IA, o portador com a bola
@@ -330,6 +334,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   if (inicio.perdeuPosse) memoriaFases.perdeu[inicio.perdeuPosse] = 0;
   /** Instante (s) a partir do qual cada jogador pode tentar dominar de novo (depois de uma tentativa ou de um toque). */
   const proximaTentativa = new Map();
+  /** D24: true se o destinatário do passe rolando já tentou dominar (a bola esteve no raio dele). */
+  let receptorTentou = false;
   /** Instante (s) a partir do qual cada jogador pode tentar outro desarme. */
   const proximoDesarme = new Map();
   /** Instante (s) em que o dono atual passou a ter a bola (B8: só passa ou chuta depois de `TEMPO_MIN_POSSE`). */
@@ -573,29 +579,80 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    * Bola solta ao alcance: quem está a menos do raio de controle (do mais perto
    * ao mais longe) tenta dominar, no máximo uma vez a cada `INTERVALO_TENTATIVA`.
    * O goleiro (B9) tem alcance maior e tenta a defesa pelo atributo `goleiro`.
+   *
+   * D24: o destinatário de um passe rolando (jogador de linha) tenta a cada passo de
+   * física enquanto a bola está no raio de controle, com a velocidade da bola pesando
+   * menos. Se a bola sai do raio sem ser dominada, ele errou: ver `espirrarBola`.
    */
   function tentarDominios() {
     const t = passos / TEMPO.fisicaHz;
+    const receptor = destinatarioDoPasse();
     const perto = atletas
       .map((a) => ({ a, d: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y) }))
       .filter((c) => {
+        if (c.a === receptor) return bola.z <= ALTURA_DOMINIO && c.d <= JOGADOR.raioControle;
         if (t < (proximaTentativa.get(c.a.id) ?? 0)) return false;
         if (c.a.funcao === 'goleiro') return c.d <= ALCANCE_DEFESA && momentoDeDefender(c.a.corpo, bola);
         return bola.z <= ALTURA_DOMINIO && c.d <= JOGADOR.raioControle;
       })
       .sort((p, q) => p.d - q.d);
     for (const { a, d } of perto) {
-      proximaTentativa.set(a.id, t + INTERVALO_TENTATIVA);
+      const ehReceptor = a === receptor;
+      if (!ehReceptor) proximaTentativa.set(a.id, t + INTERVALO_TENTATIVA);
       const velocidadeRelativa = Math.hypot(bola.vx - a.corpo.vx, bola.vy - a.corpo.vy);
       const ok =
         a.funcao === 'goleiro'
           ? tentarDefesa({ goleiro: a.esquema.atributos.goleiro, velocidadeRelativa, distancia: d, altura: bola.z }, aleatorio)
-          : tentarDominio({ controle: a.esquema.atributos.controle, velocidadeRelativa, altura: bola.z }, aleatorio);
+          : tentarDominio(
+              { controle: a.esquema.atributos.controle, velocidadeRelativa, altura: bola.z, destinatario: ehReceptor },
+              aleatorio,
+            );
       if (ok) {
         dominar(a);
         return;
       }
+      if (ehReceptor) receptorTentou = true;
     }
+    // Ninguém dominou e a bola já saiu do raio do destinatário que tentou: erro dele.
+    if (receptor && receptorTentou && Math.hypot(receptor.corpo.x - bola.x, receptor.corpo.y - bola.y) > JOGADOR.raioControle) {
+      espirrarBola(receptor);
+    }
+  }
+
+  /**
+   * D24: o destinatário (jogador de linha) do passe que ainda rola, ou null. Sem passe
+   * rolando, zera a marca de tentativa.
+   * @returns {Atleta | null}
+   */
+  function destinatarioDoPasse() {
+    if (!passePendente || passePendente.para === null || passePendente.para === passePendente.de) {
+      receptorTentou = false;
+      return null;
+    }
+    const a = atleta(passePendente.para);
+    if (a.funcao === 'goleiro') return null;
+    return a;
+  }
+
+  /**
+   * D24: o destinatário errou o domínio. A bola não segue o caminho: espirra e para a
+   * 1–3 m dele, em direção e distância sorteadas (gerador com seed), rente ao chão e
+   * devagar, e vira disputa (sem dono; o passe fecha como `errado`). O destinatário só
+   * tenta de novo depois de `INTERVALO_TENTATIVA`.
+   * @param {Atleta} a
+   */
+  function espirrarBola(a) {
+    const { vx, vy } = sortearEspirro(a.corpo, bola, aleatorio);
+    bola.vx = vx;
+    bola.vy = vy;
+    bola.vz = 0;
+    bola.z = BOLA.raio;
+    bola.quiques = 0;
+    bola.vzImpacto = 0;
+    if (passePendente) passePendente.resultado = 'errado';
+    passePendente = null;
+    receptorTentou = false;
+    proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
   }
 
   /**

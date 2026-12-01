@@ -1,8 +1,9 @@
 // @ts-check
 
+import { BOLA } from '../../nucleo/campo.js';
 import { tempoChegada } from '../../nucleo/cinematica.js';
 import { limitar } from '../../nucleo/util.js';
-import { passoBola } from '../bola.js';
+import { ARRASTO_K, passoBola } from '../bola.js';
 import { limitarAoCampoComMargem } from '../jogador.js';
 
 /**
@@ -16,6 +17,10 @@ import { limitarAoCampoComMargem } from '../jogador.js';
  * - Domínio: bola dentro do raio de controle (0,8 m) e abaixo de
  *   {@link ALTURA_DOMINIO}. A chance sobe com o atributo `controle`, cai com a
  *   velocidade da bola em relação ao jogador e com a altura ({@link probabilidadeDominio}).
+ * - Destinatário do passe (D24): tenta a cada passo de física enquanto a bola está
+ *   no raio de controle, com a velocidade da bola pesando menos
+ *   ({@link FATOR_VELOCIDADE_DESTINATARIO}); se a bola sai do raio sem ser dominada,
+ *   ela espirra a {@link ESPIRRO_MIN}–{@link ESPIRRO_MAX} m dele ({@link sortearEspirro}).
  * - Desarme: adversário dentro do raio de desarme (1,2 m) do portador. A chance
  *   sobe com `desarme` do desarmador e cai com `controle` do portador
  *   ({@link probabilidadeDesarme}).
@@ -50,6 +55,13 @@ export const DOMINIO_MAX = 0.95;
 /** Tempo (s) até o mesmo jogador tentar dominar de novo (depois de uma tentativa ou de dar o toque). */
 export const INTERVALO_TENTATIVA = 0.5;
 
+/** D24: peso da velocidade da bola para quem é o destinatário do passe (multiplica a velocidade relativa na chance de domínio). */
+export const FATOR_VELOCIDADE_DESTINATARIO = 0.5;
+
+/** D24: distâncias mínima e máxima (m), do jogador, em que a bola para quando o destinatário erra o domínio. */
+export const ESPIRRO_MIN = 1;
+export const ESPIRRO_MAX = 3;
+
 /** Tempo (s) até o mesmo defensor tentar outro desarme. */
 export const INTERVALO_DESARME = 1;
 
@@ -81,12 +93,13 @@ const SUBPASSOS_PREVISAO = 6;
  * @param {number} p.controle atributo 0–1 do jogador
  * @param {number} [p.velocidadeRelativa] m/s, bola em relação ao jogador (padrão 0)
  * @param {number} [p.altura] m, altura do centro da bola (padrão: no chão)
+ * @param {boolean} [p.destinatario] true se o jogador é o destinatário do passe (D24): a velocidade pesa {@link FATOR_VELOCIDADE_DESTINATARIO} vezes
  * @returns {number}
  */
-export function probabilidadeDominio({ controle, velocidadeRelativa = 0, altura = 0 }) {
+export function probabilidadeDominio({ controle, velocidadeRelativa = 0, altura = 0, destinatario = false }) {
   if (altura > ALTURA_DOMINIO) return 0;
   const base = DOMINIO_MIN + (DOMINIO_MAX - DOMINIO_MIN) * limitar(controle, 0, 1);
-  const r = velocidadeRelativa / VELOCIDADE_REFERENCIA;
+  const r = (destinatario ? velocidadeRelativa * FATOR_VELOCIDADE_DESTINATARIO : velocidadeRelativa) / VELOCIDADE_REFERENCIA;
   const fVel = 1 / (1 + r * r);
   const fAlt =
     altura <= ALTURA_PLENA
@@ -107,6 +120,41 @@ export function tentarDominio(p, aleatorio) {
   const chance = probabilidadeDominio(p);
   if (chance <= 0) return false;
   return aleatorio.proximo() < chance;
+}
+
+/**
+ * Velocidade (m/s) com que a bola rasteira, saindo do chão, para depois de rolar
+ * `distancia` m (inversa de `distanciaParadaBola`, D10): v0 = √((c/K)·(e^(2K·d) − 1)).
+ *
+ * @param {number} distancia m
+ * @returns {number}
+ */
+export function velocidadeParaParar(distancia) {
+  if (!(distancia > 0)) return 0;
+  return Math.sqrt((BOLA.rolagem / ARRASTO_K) * (Math.exp(2 * ARRASTO_K * distancia) - 1));
+}
+
+/**
+ * D24: o destinatário errou o domínio. Sorteia, com o gerador com seed, o ponto onde
+ * a bola vai parar: a {@link ESPIRRO_MIN}–{@link ESPIRRO_MAX} m do jogador, em direção
+ * qualquer (dois números do gerador, distância e direção), e devolve a velocidade
+ * rasteira (baixa) que leva a bola de `bola` até lá.
+ *
+ * @param {{x:number, y:number}} jogador
+ * @param {{x:number, y:number}} bola
+ * @param {Aleatorio} aleatorio
+ * @returns {{ vx: number, vy: number, destino: {x:number, y:number} }}
+ */
+export function sortearEspirro(jogador, bola, aleatorio) {
+  const distancia = aleatorio.entre(ESPIRRO_MIN, ESPIRRO_MAX);
+  const angulo = aleatorio.entre(0, 2 * Math.PI);
+  const destino = { x: jogador.x + distancia * Math.cos(angulo), y: jogador.y + distancia * Math.sin(angulo) };
+  const dx = destino.x - bola.x;
+  const dy = destino.y - bola.y;
+  const d = Math.hypot(dx, dy);
+  if (d === 0) return { vx: 0, vy: 0, destino };
+  const v = velocidadeParaParar(d);
+  return { vx: (dx / d) * v, vy: (dy / d) * v, destino };
 }
 
 /**

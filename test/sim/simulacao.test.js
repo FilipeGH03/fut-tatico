@@ -249,7 +249,7 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento
 });
 
 test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', () => {
-  // Com marcação e pressão (B6) a partida não para: depois de 60 s de jogo a bola
+  // Com marcação e pressão (B6) a partida não para: depois de 70 s de jogo (B24: o domínio do passe, D24, mudou a trajetória; aos 60 s dois jogadores ficavam se empurrando) a bola
   // fica parada no alto (ninguém domina) por 15 s e todos os alvos se assentam.
   const { sim, interno } = criarNucleoBolaSolta({
     casa: criarEsquema('4-3-3'),
@@ -257,7 +257,7 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
     seed: 42,
     duracao: 300,
   });
-  sim.avancar(60);
+  sim.avancar(70);
   for (let i = 0; i < 15 * 60; i++) {
     const dono = sim.estado().bola.dono;
     if (dono) interno.registrarChute({ de: dono, xDest: 60, yDest: 30 });
@@ -288,7 +288,7 @@ test('zonas sem oscilacao (B15): seed 42, 4-3-3 x 5-4-1, bola parada no alto: de
     seed: 42,
     duracao: 300,
   });
-  sim.avancar(60);
+  sim.avancar(70);
   const inicio = sim.estado().t;
   /** @type {Map<string, string>} */
   const ultimo = new Map();
