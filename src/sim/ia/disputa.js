@@ -59,6 +59,9 @@ export const DESARME_PESO = 0.5;
 export const DESARME_MIN = 0.05;
 export const DESARME_MAX = 0.9;
 
+/** B15: o perseguidor da bola solta só passa a vez ao companheiro que estiver pelo menos esta fração mais perto (histerese do revezamento). */
+export const HISTERESE_PERSEGUIDOR = 0.15;
+
 /** Horizonte (s) e passo (s) da previsão da bola para interceptar. */
 export const HORIZONTE_INTERCEPTACAO = 4;
 export const PASSO_INTERCEPTACAO = 0.1;
@@ -135,15 +138,23 @@ export function tentarDesarme(desarme, controle, aleatorio) {
  * jogo do goleiro é de B9). Empate de distância: o primeiro da lista. `null` se o
  * time não tem candidato.
  *
+ * Histerese (B15): com `anteriores`, quem já perseguia continua perseguindo
+ * enquanto estiver a no máximo `(1 + HISTERESE_PERSEGUIDOR)` vezes a distância
+ * do mais próximo do time; sem isso dois companheiros que se revezam em volta
+ * da bola trocam de papel (e de zona) a cada poucos décimos de segundo.
+ *
  * @param {ReadonlyArray<Candidato>} candidatos
  * @param {{x:number, y:number}} bola
+ * @param {Readonly<Record<Time, string | null>>} [anteriores] perseguidores da decisão anterior
  * @returns {Record<Time, string | null>}
  */
-export function escolherPerseguidores(candidatos, bola) {
+export function escolherPerseguidores(candidatos, bola, anteriores = { casa: null, visitante: null }) {
   /** @type {Record<Time, string | null>} */
   const escolhidos = { casa: null, visitante: null };
   /** @type {Record<Time, number>} */
   const dMin = { casa: Infinity, visitante: Infinity };
+  /** @type {Record<Time, number>} */
+  const dAnterior = { casa: Infinity, visitante: Infinity };
   for (const c of candidatos) {
     if (c.funcao === 'goleiro') continue;
     const d = Math.hypot(c.x - bola.x, c.y - bola.y);
@@ -151,6 +162,10 @@ export function escolherPerseguidores(candidatos, bola) {
       dMin[c.time] = d;
       escolhidos[c.time] = c.id;
     }
+    if (c.id === anteriores[c.time]) dAnterior[c.time] = d;
+  }
+  for (const time of /** @type {Time[]} */ (['casa', 'visitante'])) {
+    if (dAnterior[time] < Infinity && dAnterior[time] <= dMin[time] * (1 + HISTERESE_PERSEGUIDOR)) escolhidos[time] = anteriores[time];
   }
   return escolhidos;
 }

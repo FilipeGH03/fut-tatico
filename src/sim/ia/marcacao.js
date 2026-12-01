@@ -28,7 +28,12 @@ import { limitarAoCampoMetros } from '../../nucleo/util.js';
  *   fica entre ele e o centro do próprio gol, a {@link DISTANCIA_MARCACAO} m do
  *   adversário. Cada adversário tem no máximo um marcador por zona, e quem já
  *   tem marcador individual fica fora das zonas ({@link atribuirZonas}). Sem
- *   ninguém livre na zona, o marcador posiciona.
+ *   ninguém livre na zona, o marcador posiciona. Histerese (B15): quem já marca
+ *   um adversário o mantém enquanto ele estiver a até
+ *   `raio · (1 + {@link HISTERESE_ZONA})` do centro; para entrar na zona o
+ *   adversário precisa estar a até `raio`. Sem isso, o adversário que gira em
+ *   volta da disputa da bola, no limite da zona, faz o marcador alternar entre
+ *   marcar e posicionar sem nunca chegar.
  * - Portador (D20): ir no portador é pressão, por qualquer motivo. Quem tem a
  *   bola (em jogo ou na reposição) fica sempre fora das zonas: só vai nele quem
  *   pressiona, isto é, quem o tem ao alcance do seu alvo. A marcação individual
@@ -57,6 +62,7 @@ import { limitarAoCampoMetros } from '../../nucleo/util.js';
  * @property {Ponto} alvo m
  * @property {EstadoDefensivo} estado
  * @property {boolean} passagem true no alvo sem frenagem (D12: pressionar)
+ * @property {number | null} [zona] id do esquema do adversário que o marcador tem por zona (B15); `null`/ausente fora da marcação por zona
  *
  * @typedef {object} EntradaDefesa
  * @property {Esquema} esquema do time que defende
@@ -67,6 +73,7 @@ import { limitarAoCampoMetros } from '../../nucleo/util.js';
  * @property {Posicionado | null} portador adversário com a bola em jogo (`null`: ninguém a pressionar)
  * @property {number | null} [comBola] id do esquema do adversário que tem a bola, em jogo ou na reposição (fica fora das zonas, D20); padrão: o do `portador`
  * @property {ReadonlySet<number>} [ocupados] ids do esquema que já têm ordem (disputa, reposição): ficam de fora
+ * @property {ReadonlyMap<number, number>} [zonasAnteriores] id do marcador → id do adversário que ele marcava por zona na decisão anterior (histerese, B15)
  */
 
 /** Distância (m) do marcador ao adversário, pelo lado do gol. */
@@ -78,6 +85,9 @@ export const LIMIAR_FRENTE = 1;
 /** Ponto de contorno: ao lado do adversário (m, perpendicular à direção do gol; além do alcance de desvio de 2,5 m do `passoJogador`) e à frente dele (m, rumo ao gol). */
 export const CONTORNO_LADO = 3;
 export const CONTORNO_FRENTE = DISTANCIA_MARCACAO;
+
+/** B15: fração do raio da zona em que o adversário já marcado continua marcado (entrar exige estar dentro do raio; sair, passar de `raio · (1 + HISTERESE_ZONA)`). */
+export const HISTERESE_ZONA = 0.3;
 
 /** A partir deste `time.pressao`, dois jogadores pressionam o portador (abaixo, um só). */
 export const LIMIAR_PRESSAO_DUPLA = 0.7;
@@ -156,21 +166,28 @@ export function alvoDeMarcacao(marcador, adversario, gol) {
  * centro) entra por ordem de distância ao centro, e cada zona e cada adversário
  * são usados uma vez só (empate: a zona e o adversário que vêm primeiro na
  * lista). Assim dois marcadores por zona não disputam o mesmo homem.
+ *
+ * Histerese (B15): com `anteriores`, o marcador que já marcava um adversário o
+ * mantém enquanto ele estiver a até `raio · (1 + {@link HISTERESE_ZONA})` do
+ * centro, e esses pares vêm antes dos novos. Só entra um adversário novo quem
+ * está a até `raio`.
  * @template {Posicionado} T
  * @param {ReadonlyArray<Zona>} zonas
  * @param {ReadonlyArray<T>} adversarios livres para marcar por zona
+ * @param {ReadonlyMap<number, number>} [anteriores] id do marcador → id do adversário marcado na decisão anterior
  * @returns {Map<number, T>} id do marcador → adversário marcado
  */
-export function atribuirZonas(zonas, adversarios) {
-  /** @type {{ z: number, a: number, d: number }[]} */
+export function atribuirZonas(zonas, adversarios, anteriores = new Map()) {
+  /** @type {{ z: number, a: number, d: number, retido: boolean }[]} */
   const pares = [];
   zonas.forEach((zona, z) => {
     adversarios.forEach((adv, a) => {
       const d = Math.hypot(adv.x - zona.centro.x, adv.y - zona.centro.y);
-      if (d <= zona.raio) pares.push({ z, a, d });
+      const retido = anteriores.get(zona.num) === adv.num && d <= zona.raio * (1 + HISTERESE_ZONA);
+      if (retido || d <= zona.raio) pares.push({ z, a, d, retido });
     });
   });
-  pares.sort((p, q) => p.d - q.d || p.z - q.z || p.a - q.a);
+  pares.sort((p, q) => Number(q.retido) - Number(p.retido) || p.d - q.d || p.z - q.z || p.a - q.a);
   /** @type {Map<number, T>} */
   const atribuidos = new Map();
   const marcados = new Set();
@@ -253,6 +270,7 @@ export function ordensDefensivas({
   portador,
   comBola = portador?.num ?? null,
   ocupados = new Set(),
+  zonasAnteriores = new Map(),
 }) {
   /** @type {Map<number, OrdemDefensiva>} */
   const ordens = new Map();
@@ -314,8 +332,8 @@ export function ordensDefensivas({
   // jogo, quem o tem ao alcance (D18) já entrou na escolha dos pressionadores e
   // quem não tem não vai nele; na reposição ninguém pressiona.
   const naZona = adversarios.filter((a) => !individuais.has(a.num) && a.num !== portador?.num && a.num !== comBola);
-  for (const [num, marcado] of atribuirZonas(zonas, naZona)) {
-    ordens.set(num, marcar(num, marcado));
+  for (const [num, marcado] of atribuirZonas(zonas, naZona, zonasAnteriores)) {
+    ordens.set(num, { ...marcar(num, marcado), zona: marcado.num });
   }
   return ordens;
 }

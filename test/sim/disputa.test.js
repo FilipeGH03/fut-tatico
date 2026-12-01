@@ -8,6 +8,7 @@ import { JOGADOR } from '../../src/nucleo/campo.js';
 import { criarBola, lancar } from '../../src/sim/bola.js';
 import {
   ALTURA_DOMINIO,
+  HISTERESE_PERSEGUIDOR,
   escolherPerseguidores,
   pontoDeInterceptacao,
   probabilidadeDesarme,
@@ -35,6 +36,9 @@ function posicionar(interno, id, x, y) {
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 test('so o jogador de linha mais proximo de cada time vai na bola solta (estado disputando), em varias posicoes', () => {
+  // B15: a bola muda de lugar de uma vez; quem ia na bola antes (a da saida, parada) so
+  // passa a vez a quem esta pelo menos HISTERESE_PERSEGUIDOR mais perto, entao vale o mais perto
+  // dentro dessa folga.
   for (const [x, y] of [[52.5, 34], [20, 10], [85, 55], [60, 5], [30, 60]]) {
     const { sim, interno } = nova();
     Object.assign(interno.bola, { x, y });
@@ -45,7 +49,11 @@ test('so o jogador de linha mais proximo de cada time vai na bola solta (estado 
       const linha = e.jogadores.filter((j) => j.time === time && j.funcao !== 'goleiro');
       const maisPerto = linha.reduce((m, j) => (dist(j, e.bola) < dist(m, e.bola) ? j : m));
       const disputando = e.jogadores.filter((j) => j.time === time && j.estado === 'disputando');
-      assert.deepEqual(disputando.map((j) => j.id), [maisPerto.id], `${time} com a bola em ${x},${y}`);
+      assert.equal(disputando.length, 1, `${time} com a bola em ${x},${y}`);
+      assert.ok(
+        dist(disputando[0], e.bola) <= dist(maisPerto, e.bola) * (1 + HISTERESE_PERSEGUIDOR) + 1e-9,
+        `${time} com a bola em ${x},${y}: ${disputando[0].id} em vez de ${maisPerto.id}`,
+      );
     }
   }
 });
@@ -69,6 +77,25 @@ test('escolherPerseguidores: mais proximo por time, goleiro de fora, time sem ca
   ];
   assert.deepEqual(escolherPerseguidores(cands, { x: 10, y: 10 }), { casa: 'casa-3', visitante: 'visitante-2' });
   assert.deepEqual(escolherPerseguidores(cands.slice(0, 1), { x: 10, y: 10 }), { casa: null, visitante: null });
+});
+
+test('escolherPerseguidores (B15): quem ja perseguia so passa a vez a quem esta mais perto por mais que HISTERESE_PERSEGUIDOR', () => {
+  const bola = { x: 0, y: 0 };
+  const cands = (dA, dB) => [
+    { id: 'casa-2', time: 'casa', funcao: 'zagueiro', x: dA, y: 0 },
+    { id: 'casa-3', time: 'casa', funcao: 'zagueiro', x: dB, y: 0 },
+  ];
+  const anteriores = { casa: 'casa-2', visitante: null };
+  // casa-3 e mais perto, mas por menos que a histerese: casa-2 continua.
+  const quase = 10 / (1 + HISTERESE_PERSEGUIDOR) + 0.1;
+  assert.equal(escolherPerseguidores(cands(10, quase), bola, anteriores).casa, 'casa-2');
+  // Bem mais perto: passa a vez.
+  assert.equal(escolherPerseguidores(cands(10, 5), bola, anteriores).casa, 'casa-3');
+  // Sem memoria vale o mais perto.
+  assert.equal(escolherPerseguidores(cands(10, quase), bola).casa, 'casa-3');
+  // Perseguidor anterior que nao e mais candidato nao volta; time sem candidato continua null.
+  assert.equal(escolherPerseguidores(cands(10, 9).slice(1), bola, anteriores).casa, 'casa-3');
+  assert.deepEqual(escolherPerseguidores([], bola, anteriores), { casa: null, visitante: null });
 });
 
 test('quem vai na bola corre sem frenagem (D12): passa perto da bola em velocidade perto do maximo', () => {

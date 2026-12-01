@@ -188,6 +188,9 @@ export const IA_HZ = TEMPO.iaHz;
 /** Frequência do histórico (Hz). */
 export const HIST_HZ = 10;
 
+/** B15: abaixo desta velocidade (m/s) a bola conta como parada para a histerese de quem vai nela. */
+const VELOCIDADE_BOLA_PARADA = 1;
+
 /** Passos de física por decisão da IA. */
 const PASSOS_POR_IA = Math.round(TEMPO.fisicaHz / IA_HZ);
 /** Passos de física por snapshot do histórico. */
@@ -309,6 +312,12 @@ export function criarNucleoSimulacao(opcoes) {
   let chutePendente = null;
   /** Quem teve a bola por último e quando cada time a perdeu (fase de posicionamento). */
   const memoriaFases = criarMemoriaFases();
+  /** B15: quem cada marcador tinha por zona na última decisão (histerese de ordensDefensivas), por time. */
+  /** @type {Record<Time, Map<number, number>>} */
+  const zonasAnteriores = { casa: new Map(), visitante: new Map() };
+  /** B15: quem foi na bola solta na última decisão (histerese de escolherPerseguidores). */
+  /** @type {Record<Time, string | null>} */
+  let perseguidoresAnteriores = { casa: null, visitante: null };
   // B10: quem começa com a bola já tem a posse; quem a acabou de perder começa em transição.
   atualizarMemoriaFases(memoriaFases, posse(), 0);
   if (inicio.perdeuPosse) memoriaFases.perdeu[inicio.perdeuPosse] = 0;
@@ -654,7 +663,10 @@ export function criarNucleoSimulacao(opcoes) {
    * @param {Record<Time, string | null>} perseguidores
    */
   function ordensDoTime(time, base, perseguidores) {
-    if (memoriaFases.ultimaPosse !== oposto(time)) return new Map();
+    if (memoriaFases.ultimaPosse !== oposto(time)) {
+      zonasAnteriores[time] = new Map();
+      return new Map();
+    }
     const donoAtleta = dono !== null ? atleta(dono) : null;
     const doTime = atletas.filter((a) => a.time === time);
     const ocupados = new Set(
@@ -664,7 +676,7 @@ export function criarNucleoSimulacao(opcoes) {
     );
     const dePosicao = (/** @type {Atleta} */ a) => ({ num: a.num, x: a.corpo.x, y: a.corpo.y });
     const portadorAtleta = dono !== null && !pausa && fase === 'jogo' ? atleta(dono) : null;
-    return ordensDefensivas({
+    const ordens = ordensDefensivas({
       esquema: esquemas[time],
       time,
       jogadores: doTime.map(dePosicao),
@@ -673,7 +685,12 @@ export function criarNucleoSimulacao(opcoes) {
       portador: portadorAtleta && portadorAtleta.time !== time ? dePosicao(portadorAtleta) : null,
       comBola: donoAtleta && donoAtleta.time !== time ? donoAtleta.num : null,
       ocupados,
+      zonasAnteriores: zonasAnteriores[time],
     });
+    zonasAnteriores[time] = new Map(
+      [...ordens].flatMap(([num, ordem]) => (ordem.zona == null ? [] : [/** @type {[number, number]} */ ([num, ordem.zona])])),
+    );
+    return ordens;
   }
 
   /**
@@ -741,6 +758,8 @@ export function criarNucleoSimulacao(opcoes) {
             .filter((a) => !(ultimoToque && ultimoToque.id === a.id && (proximaTentativa.get(a.id) ?? 0) > t))
             .map((a) => ({ id: a.id, time: a.time, funcao: a.funcao, x: a.corpo.x, y: a.corpo.y })),
           bola,
+          // B15: a histerese só vale com a bola quase parada (disputa em volta dela); rolando, vai o mais perto.
+          Math.hypot(bola.vx, bola.vy) < VELOCIDADE_BOLA_PARADA ? perseguidoresAnteriores : undefined,
         )
       : { casa: null, visitante: null };
     // Passe rolando: pelo time do passe, quem vai na bola é o destinatário (D12, sem frenagem).
@@ -748,6 +767,7 @@ export function criarNucleoSimulacao(opcoes) {
       const receptor = atleta(passePendente.para);
       if (receptor.id !== passePendente.de) perseguidores[receptor.time] = receptor.id;
     }
+    perseguidoresAnteriores = { casa: perseguidores.casa, visitante: perseguidores.visitante };
     const ordens = {
       casa: ordensDoTime('casa', alvos.casa, perseguidores),
       visitante: ordensDoTime('visitante', alvos.visitante, perseguidores),

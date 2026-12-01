@@ -258,20 +258,11 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
     duracao: 300,
   });
   sim.avancar(60);
-  /** Instante da última troca de alvo de cada jogador. */
-  const trocouAlvo = new Map();
-  let anterior = sim.estado();
   for (let i = 0; i < 15 * 60; i++) {
     const dono = sim.estado().bola.dono;
     if (dono) interno.registrarChute({ de: dono, xDest: 60, yDest: 30 });
     Object.assign(interno.bola, { x: 60, y: 30, z: 3, vx: 0, vy: 0, vz: 0 });
     sim.passo();
-    const agora = sim.estado();
-    agora.jogadores.forEach((j, k) => {
-      const a = anterior.jogadores[k].alvo;
-      if (Math.hypot(j.alvo.x - a.x, j.alvo.y - a.y) > 0.01) trocouAlvo.set(j.id, agora.t);
-    });
-    anterior = agora;
   }
   const e = sim.estado();
   assert.equal(e.fase, 'jogo');
@@ -282,15 +273,42 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
     // e quem está a menos de 3 m dela reveza a disputa com o companheiro (B7).
     const perto = (/** @type {{ x: number, y: number }} */ p) => Math.hypot(p.x - e.bola.x, p.y - e.bola.y) < 3;
     if (j.estado === 'disputando' || perto(j.alvo) || perto(j)) continue;
-    // O revezamento da disputa (B7) devolve a zona de quem sai dela e redistribui as
-    // marcações (B6): quem trocou de alvo nos últimos 3 s ainda está a caminho.
-    if (e.t - (trocouAlvo.get(j.id) ?? -Infinity) < 3) continue;
     assert.ok(Math.hypot(j.x - j.alvo.x, j.y - j.alvo.y) < 0.5, `${j.id} (${j.estado}) longe do alvo`);
     assert.ok(j.x >= 0 && j.x <= CAMPO.comprimento && j.y >= 0 && j.y <= CAMPO.largura);
     conferidos++;
   }
   assert.ok(conferidos >= 18);
   assert.ok(e.jogadores.some((j) => j.estado === 'marcando'), 'alguem marcando');
+});
+
+test('zonas sem oscilacao (B15): seed 42, 4-3-3 x 5-4-1, bola parada no alto: depois de 5 s ninguem fora da disputa alterna marcando/posicionando', () => {
+  const { sim, interno } = criarNucleoSimulacao({
+    casa: criarEsquema('4-3-3'),
+    visitante: retranca541(),
+    cenario: 'partida',
+    seed: 42,
+    duracao: 300,
+  });
+  sim.avancar(60);
+  const inicio = sim.estado().t;
+  /** @type {Map<string, string>} */
+  const ultimo = new Map();
+  /** @type {string[]} */
+  const trocas = [];
+  for (let i = 0; i < 15 * 60; i++) {
+    const dono = sim.estado().bola.dono;
+    if (dono) interno.registrarChute({ de: dono, xDest: 60, yDest: 30 });
+    Object.assign(interno.bola, { x: 60, y: 30, z: 3, vx: 0, vy: 0, vz: 0 });
+    sim.passo();
+    const e = sim.estado();
+    for (const j of e.jogadores) {
+      const antes = ultimo.get(j.id);
+      ultimo.set(j.id, j.estado);
+      const alterna = (antes === 'marcando' && j.estado === 'posicionando') || (antes === 'posicionando' && j.estado === 'marcando');
+      if (alterna && e.t - inicio > 5) trocas.push(`${j.id} ${antes}>${j.estado} em ${(e.t - inicio).toFixed(1)} s`);
+    }
+  }
+  assert.deepEqual(trocas, []);
 });
 
 test('invariantes do movimento: velMax e distancia minima entre jogadores', () => {

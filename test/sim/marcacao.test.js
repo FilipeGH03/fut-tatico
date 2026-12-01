@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CONTORNO_LADO,
   DISTANCIA_MARCACAO,
+  HISTERESE_ZONA,
   LIMIAR_PRESSAO_DUPLA,
   alcancePressao,
   alvoDeMarcacao,
@@ -107,6 +108,44 @@ test('atribuirZonas: so quem esta no raio; cada adversario com um marcador; o ma
   assert.equal(r.get(3).num, 10);
   // Na borda do raio ainda conta.
   assert.equal(atribuirZonas([zonas[0]], [{ num: 9, x: 15, y: 30 }]).size, 1);
+});
+
+test('atribuirZonas (B15): quem ja marca o adversario o mantem ate raio*(1+HISTERESE_ZONA); entrar exige estar no raio', () => {
+  const zonas = [{ num: 3, centro: { x: 10, y: 30 }, raio: 5 }];
+  const fora = 5 * (1 + HISTERESE_ZONA) + 0.1;
+  const entre = 5 * (1 + HISTERESE_ZONA) - 0.1;
+  const anteriores = new Map([[3, 9]]);
+  // Sem memoria, entre o raio e o limite da histerese o adversario ainda nao entra.
+  assert.equal(atribuirZonas(zonas, [{ num: 9, x: 10 + 5.5, y: 30 }]).size, 0);
+  // Com memoria, quem ja era marcado continua ate o limite; depois dele sai.
+  assert.equal(atribuirZonas(zonas, [{ num: 9, x: 10 + entre, y: 30 }], anteriores).get(3)?.num, 9);
+  assert.equal(atribuirZonas(zonas, [{ num: 9, x: 10 + fora, y: 30 }], anteriores).size, 0);
+  // A memoria vale so para o par marcador-adversario: outro adversario fora do raio nao entra.
+  assert.equal(atribuirZonas(zonas, [{ num: 10, x: 10 + entre, y: 30 }], anteriores).size, 0);
+  // O marcado anterior vence um adversario novo mais perto do centro (so o raio vale para novos).
+  const r = atribuirZonas(zonas, [{ num: 10, x: 11, y: 30 }, { num: 9, x: 10 + entre, y: 30 }], anteriores);
+  assert.equal(r.get(3)?.num, 9);
+  // Um adversario nao tem dois marcadores: a zona de outro marcador nao o leva do que ja o marca.
+  const duas = [zonas[0], { num: 4, centro: { x: 12, y: 30 }, raio: 5 }];
+  const r2 = atribuirZonas(duas, [{ num: 9, x: 13, y: 30 }], new Map([[3, 9]]));
+  assert.deepEqual([...r2.keys()], [3]);
+});
+
+test('ordensDefensivas (B15): zonasAnteriores mantem a marcacao por zona e a ordem devolve o adversario marcado em `zona`', () => {
+  const esquema = criarEsquema('4-4-2');
+  const marcador = esquema.jogadores.find((j) => j.funcao === 'zagueiro');
+  esquema.jogadores.forEach((j) => { j.marcacao = { tipo: 'zona', raio: 10 }; });
+  const base = new Map(esquema.jogadores.map((j) => [j.id, { x: 60, y: 30 }]));
+  const jogadores = esquema.jogadores.map((j) => ({ num: j.id, x: 80, y: 60 }));
+  const marcadorPos = jogadores.find((j) => j.num === marcador.id);
+  Object.assign(marcadorPos, { x: 60, y: 30 });
+  const adversarios = [{ num: 9, x: 60 + 12, y: 30 }];
+  const entrada = { esquema, time: 'casa', jogadores, adversarios, base, portador: null, comBola: null };
+  const sem = ordensDefensivas(entrada).get(marcador.id);
+  assert.equal(sem, undefined);
+  const com = ordensDefensivas({ ...entrada, zonasAnteriores: new Map([[marcador.id, 9]]) }).get(marcador.id);
+  assert.equal(com?.estado, 'marcando');
+  assert.equal(com?.zona, 9);
 });
 
 test('escolherPressionadores: so o mais proximo com pressao < 0,7; os dois mais proximos com >= 0,7', () => {
