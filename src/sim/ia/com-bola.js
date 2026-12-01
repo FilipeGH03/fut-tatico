@@ -1,7 +1,7 @@
 // @ts-check
 
 import { BOLA, CAMPO, JOGADOR, TEMPO, TOQUES } from '../../nucleo/campo.js';
-import { tempoBola, tempoChegada } from '../../nucleo/cinematica.js';
+import { distanciaParadaBola, tempoBola, tempoChegada } from '../../nucleo/cinematica.js';
 import { limitar, limitar01, limitarAoCampoMetros } from '../../nucleo/util.js';
 import { ARRASTO_K as K, criarBola, lancar, passoBola } from '../bola.js';
 import { estaImpedido, xAtaque } from '../regras.js';
@@ -17,7 +17,9 @@ import { estaImpedido, xAtaque } from '../regras.js';
  *    ({@link ANGULO_MIN_CHUTE}). O goleiro não chuta.
  * 2. Passe: cada companheiro recebe uma pontuação ({@link pontuarPasses}, IDEIA 4.4):
  *    `BASE + PESO_SETA·peso da seta + PESO_ESTILO·estilo do toque + progressão
- *    − PESO_RISCO·risco − distância excessiva (− penalidade do passe pelo alto)`.
+ *    − PESO_RISCO·risco − distância excessiva (− penalidade do passe pelo alto)
+ *    − penalidade de recuo perto do próprio gol − risco de gol contra
+ *    − penalidade de bola sem perseguidor` (B13).
  *    O risco vem da cinemática do contrato 1.6 (a mesma conta do pitch control):
  *    o tempo do adversário até pontos da linha do passe (`tempoChegada`) contra o
  *    tempo da bola (`tempoBola`, ou o tempo de voo no passe pelo alto). Companheiro
@@ -99,6 +101,23 @@ export const PESO_DISTANCIA = 0.05;
 export const DIST_IDEAL = Object.freeze({ passeCurto: 25, lancamento: 38, cruzamento: 32 });
 /** Pontos tirados do passe pelo alto (menos preciso que o rasteiro). */
 export const PENALIDADE_AEREO = 0.15;
+
+/** Faixa (m) do próprio gol em que o recuo é punido (medida a partir da linha de fundo, no destino do passe). */
+export const ZONA_RECUO = 25;
+/** Pontos por unidade de recuo (recuo/{@link PROGRESSAO_MAX}, 0-1) dentro de {@link ZONA_RECUO}, além da progressão negativa. */
+export const PESO_RECUO = 0.6;
+/** Gol contra: abertura (rad) do cone de erro de direção em torno da mira, raios testados e folga (m) além dos postes. */
+export const ABERTURA_GOL_CONTRA = 0.2;
+export const RAIOS_GOL_CONTRA = 5;
+export const FOLGA_GOL_CONTRA = 1;
+/** Pontos tirados do passe cuja bola, sem ninguém tocar, entra no próprio gol (proporção dos raios do cone que entram). */
+export const PESO_GOL_CONTRA = 3;
+/** Reação (s) do destinatário que vai na bola, a folga (s) de atraso tolerada e a escala (s) em que a penalidade chega ao máximo. */
+export const REACAO_RECEPTOR = 0.3;
+export const FOLGA_PERSEGUIDOR = 0.5;
+export const ESCALA_PERSEGUIDOR = 1;
+/** Pontos tirados do passe cuja bola o destinatário não alcança (sem perseguidor). */
+export const PESO_SEM_PERSEGUIDOR = 1.2;
 
 /** Reação (s) do adversário na conta do risco do passe (ele está olhando a bola). */
 export const REACAO_RISCO = 0.3;
@@ -333,6 +352,58 @@ function tempoDoToque(toque, origem, alvo) {
 }
 
 /**
+ * Risco (0-1) de o passe virar gol contra: proporção dos {@link RAIOS_GOL_CONTRA}
+ * raios do cone de erro de direção ({@link ABERTURA_GOL_CONTRA}) em torno da mira
+ * que, seguindo até a bola parar sozinha (a mira mais a parada de uma bola que
+ * chega a {@link VELOCIDADE_CHEGADA} m/s), cruzam a linha do próprio gol entre os
+ * postes (mais {@link FOLGA_GOL_CONTRA} m de cada lado).
+ * @param {Time} time
+ * @param {Ponto} origem
+ * @param {Ponto} alvo
+ * @returns {number}
+ */
+export function riscoGolContra(time, origem, alvo) {
+  const linhaX = time === 'casa' ? 0 : CAMPO.comprimento;
+  const dx = linhaX - origem.x;
+  const d = Math.hypot(alvo.x - origem.x, alvo.y - origem.y);
+  if (d < 1e-9) return 0;
+  const alcance = d + distanciaParadaBola(VELOCIDADE_CHEGADA);
+  const base = Math.atan2(alvo.y - origem.y, alvo.x - origem.x);
+  const meio = CAMPO.largura / 2;
+  const meiaBoca = CAMPO.golLargura / 2 + FOLGA_GOL_CONTRA;
+  let entram = 0;
+  for (let k = 0; k < RAIOS_GOL_CONTRA; k++) {
+    const ang = base + ABERTURA_GOL_CONTRA * (RAIOS_GOL_CONTRA === 1 ? 0 : (2 * k) / (RAIOS_GOL_CONTRA - 1) - 1);
+    const cos = Math.cos(ang);
+    // Já está na linha do gol (dx ~ 0): conta se a mira está na boca; senão o raio precisa ir para a linha.
+    if (Math.abs(dx) < 1e-9) {
+      if (Math.abs(origem.y - meio) <= meiaBoca) entram++;
+      continue;
+    }
+    if (cos * dx <= 0) continue;
+    const s = dx / cos;
+    if (s > alcance) continue;
+    if (Math.abs(origem.y + Math.sin(ang) * s - meio) <= meiaBoca) entram++;
+  }
+  return entram / RAIOS_GOL_CONTRA;
+}
+
+/**
+ * Falta de perseguidor (0-1) do passe: quanto o destinatário chega depois da bola
+ * à mira ({@link FOLGA_PERSEGUIDOR} s de tolerância; 1 com {@link ESCALA_PERSEGUIDOR} s
+ * a mais). Só o destinatário vai na bola (D12): chegando tarde, a bola passa por ele.
+ * @param {Exclude<Toque, 'chute'>} toque
+ * @param {Ponto} origem
+ * @param {Ponto} alvo
+ * @param {JogadorIA} receptor
+ * @returns {number}
+ */
+export function faltaPerseguidor(toque, origem, alvo, receptor) {
+  const atraso = tempoChegada(receptor, alvo, REACAO_RECEPTOR) - tempoDoToque(toque, origem, alvo);
+  return limitar01((atraso - FOLGA_PERSEGUIDOR) / ESCALA_PERSEGUIDOR);
+}
+
+/**
  * Pontuação de passe para cada companheiro não impedido (IDEIA 4.4), da maior
  * para a menor (empate: a ordem dos companheiros). A mira antecipa o movimento
  * do companheiro pelo tempo da bola (até {@link ANTECIPACAO_MAX} s).
@@ -355,6 +426,8 @@ export function pontuarPasses({ time, portador, esquema, companheiros, adversari
     const estilo = toque === 'passeCurto' ? esquema.estilo.passeCurto : esquema.estilo.lancamento;
     const progressao = limitar(xAtaque(time, alvo.x) - xAtaque(time, origem.x), -PROGRESSAO_MAX, PROGRESSAO_MAX);
     const risco = riscoDoPasse(toque, origem, alvo, adversarios);
+    const recuo = limitar(xAtaque(time, origem.x) - xAtaque(time, alvo.x), 0, PROGRESSAO_MAX);
+    const noRecuo = xAtaque(time, alvo.x) <= ZONA_RECUO ? (recuo / PROGRESSAO_MAX) : 0;
     const pontuacao =
       BASE_PASSE +
       PESO_SETA * (seta ? seta.peso : 0) +
@@ -362,7 +435,10 @@ export function pontuarPasses({ time, portador, esquema, companheiros, adversari
       PESO_PROGRESSAO * progressao -
       PESO_RISCO * risco -
       PESO_DISTANCIA * Math.max(0, distancia - DIST_IDEAL[toque]) -
-      (toque === 'passeCurto' ? 0 : PENALIDADE_AEREO);
+      (toque === 'passeCurto' ? 0 : PENALIDADE_AEREO) -
+      PESO_RECUO * noRecuo -
+      PESO_GOL_CONTRA * riscoGolContra(time, origem, alvo) -
+      PESO_SEM_PERSEGUIDOR * faltaPerseguidor(toque, origem, alvo, c);
     opcoes.push({ para: c.id, num: c.num, toque, alvo, distancia, risco, pontuacao });
   }
   // Ordenação estável: empate mantém a ordem dos companheiros.
