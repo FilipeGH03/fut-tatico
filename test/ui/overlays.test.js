@@ -166,6 +166,9 @@ test('linhasEstatisticas: texto do contrato 1.7 para os dois times', () => {
     { time: 'Casa', celulas: ['63%', '12/15', '4', '2', '7', '3,8 km'] },
     { time: 'Visitante', celulas: ['0%', '0/0', '0', '0', '0', '0,0 km'] },
   ]);
+  const vazio = linhasEstatisticas({ casa: zero, visitante: zero });
+  assert.equal(vazio[0].celulas[0], '—');
+  assert.equal(vazio[1].celulas[0], '—');
   assert.equal(COLUNAS_ESTATISTICAS.length, l[0].celulas.length + 1);
 });
 
@@ -215,4 +218,17 @@ test('legenda: conta linhas livres e bloqueadas e avisa quando falta dono da bol
   const vazio = legendaOverlays(ativos, { ...dados, linhas: null, buracos: null }, true);
   assert.match(vazio[0], /ninguém controla a bola/);
   assert.match(vazio[1], /nenhum time com a posse/);
+});
+
+test('--linha-bloqueada do tema claro tem contraste >= 3:1 contra a grama do campo', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../estilo.css', import.meta.url), 'utf8');
+  const claro = css.slice(0, css.indexOf('@media (prefers-color-scheme: dark)'));
+  const cor = (n) => claro.match(new RegExp(`--${n}: *(#[0-9a-f]{6})`, 'i'))[1];
+  const lum = (h) => {
+    const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const contraste = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  for (const g of ['campo-grama-1', 'campo-grama-2']) assert.ok(contraste(cor('linha-bloqueada'), cor(g)) >= 3, g);
 });

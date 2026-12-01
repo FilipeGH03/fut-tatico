@@ -586,6 +586,7 @@ export function iniciar() {
     const parada = controle.podeRevisar();
     for (const b of botoesOverlay) {
       b.el.disabled = !parada;
+      b.el.title = parada ? 'Liga ou desliga este overlay' : 'Pause ou termine a partida para ligar';
       b.el.setAttribute('aria-pressed', String(overlays[b.id]));
     }
     const estado = controle.estado();
