@@ -1,6 +1,7 @@
 // @ts-check
 
 import { BOLA, JOGADOR } from './campo.js';
+import { ARRASTO_K as K } from '../sim/bola.js';
 
 /**
  * Cinemática compartilhada (contrato 1.6): a mesma conta serve ao risco de
@@ -69,9 +70,6 @@ export function tempoChegada(jogador, ponto, reacao = 0.7) {
   }
   return t + (velMax - v0) / a + (dist - distAcel) / velMax;
 }
-
-/** Coeficiente de arrasto por massa (1/m): a = -K·v² (mesmo da física da bola). */
-const K = (0.5 * BOLA.densidadeAr * BOLA.arrasto * BOLA.area) / BOLA.massa;
 
 /**
  * Distância (m) que a bola rasteira percorre até parar ao sair com `v0`,

@@ -1,9 +1,9 @@
 // @ts-check
 
-import { BOLA, CAMPO, JOGADOR, TOQUES } from '../../nucleo/campo.js';
+import { BOLA, CAMPO, JOGADOR, TEMPO, TOQUES } from '../../nucleo/campo.js';
 import { tempoBola, tempoChegada } from '../../nucleo/cinematica.js';
 import { limitar, limitar01, limitarAoCampoMetros } from '../../nucleo/util.js';
-import { criarBola, lancar, passoBola } from '../bola.js';
+import { ARRASTO_K as K, criarBola, lancar, passoBola } from '../bola.js';
 import { estaImpedido, xAtaque } from '../regras.js';
 
 /**
@@ -149,10 +149,8 @@ export const RAIO_PRESSAO = 5;
 
 /** Distância mínima entre dois corpos encostados (m). */
 const ENCOSTADO = 2 * JOGADOR.raioCorpo;
-/** Coeficiente do arrasto da bola (1/m), o mesmo de `bola.js` e de `cinematica.js`. */
-const K = (0.5 * BOLA.densidadeAr * BOLA.arrasto * BOLA.area) / BOLA.massa;
-/** Passos de física (1/60 s) no máximo nas previsões de voo. */
-const MAX_PASSOS_VOO = 60 * 6;
+/** Passos de física (TEMPO.dtFisica) no máximo nas previsões de voo (6 s). */
+const MAX_PASSOS_VOO = Math.round(6 / TEMPO.dtFisica);
 
 /**
  * Centro do gol que o time ataca (metros).
@@ -217,9 +215,9 @@ function voo(velocidade, angulo) {
   lancar(b, velocidade, angulo, 0);
   for (let i = 1; i <= MAX_PASSOS_VOO; i++) {
     passoBola(b);
-    if (b.quiques > 0 || b.vz === 0) return { alcance: b.x, tempo: i / 60 };
+    if (b.quiques > 0 || b.vz === 0) return { alcance: b.x, tempo: i * TEMPO.dtFisica };
   }
-  return { alcance: b.x, tempo: MAX_PASSOS_VOO / 60 };
+  return { alcance: b.x, tempo: MAX_PASSOS_VOO * TEMPO.dtFisica };
 }
 
 /** @type {Map<string, ReadonlyArray<{ velocidade: number, angulo: number, alcance: number, tempo: number }>>} */
