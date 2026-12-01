@@ -237,3 +237,22 @@ test('D24: partidas (12 seeds, 300 s): todo espirro tem tentativa e acontece a n
   // Sanidade: o mecanismo atua, mas nao e a maioria dos passes.
   assert.ok(total <= passes * 0.4, `${total} espirros em ${passes} passes (maior distancia ${maior})`);
 });
+
+test('D24 (testador): goleiro destinatario nao espirra (regra da B9 segue valendo) e passe nao pontuado nunca espirra', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const nucleo = criarNucleoBolaSolta({ casa: criarEsquema('4-3-3'), visitante: retranca541(), seed, duracao: 60 });
+    const { interno, sim } = nucleo;
+    const ids = sim.estado().jogadores.map((j) => j.id);
+    ids.forEach((id, i) => {
+      Object.assign(interno.corpo(id), { x: 60 + (i % 11) * 3, y: 3 + Math.floor(i / 11) * 4, vx: 0, vy: 0 });
+    });
+    const gol = sim.estado().jogadores.find((j) => j.time === 'casa' && j.funcao === 'goleiro').id;
+    Object.assign(interno.corpo('casa-8'), { x: 20, y: 34 });
+    Object.assign(interno.corpo(gol), { x: 4, y: 34 });
+    Object.assign(interno.bola, { x: 20, y: 34, z: 0.11, vx: 0, vy: 0, vz: 0 });
+    lancar(interno.bola, 12, Math.PI, 0);
+    interno.registrarPasse({ de: 'casa-8', para: gol, xDest: 4, yDest: 34 });
+    for (let i = 0; i < 60 * 4; i++) sim.passo();
+    assert.equal(interno.espirros.length, 0, `seed ${seed}: goleiro destinatario espirrou`);
+  }
+});
