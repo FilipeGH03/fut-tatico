@@ -184,6 +184,7 @@ import {
  * @property {(id: string) => void} dominar `id` passa a controlar a bola (domínio garantido; emite `recuperacao` se o time muda)
  * @property {(passe: PasseRegistrado) => boolean} registrarPasse registra o passe no toque; devolve true se o destinatário estava impedido (apita e dá tiro livre ao adversário)
  * @property {(chute: ChuteRegistrado) => void} registrarChute registra a finalização no toque
+ * @property {{ t: number, id: string, tentativas: number, distancia: number }[]} espirros D24: cada erro de domínio do destinatário (instante, quem, tentativas no passe, distância à bola ao errar)
  */
 
 /** Passo de física (s). */
@@ -334,8 +335,10 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   if (inicio.perdeuPosse) memoriaFases.perdeu[inicio.perdeuPosse] = 0;
   /** Instante (s) a partir do qual cada jogador pode tentar dominar de novo (depois de uma tentativa ou de um toque). */
   const proximaTentativa = new Map();
-  /** D24: true se o destinatário do passe rolando já tentou dominar (a bola esteve no raio dele). */
-  let receptorTentou = false;
+  /** D24: quantas vezes o destinatário do passe rolando já tentou dominar (a bola esteve no raio dele); zera a cada toque e a cada passe novo. */
+  let tentativasReceptor = 0;
+  /** D24: registro dos espirros (para os testes): instante, destinatário, tentativas e distância bola–jogador ao espirrar. */
+  const espirros = [];
   /** Instante (s) a partir do qual cada jogador pode tentar outro desarme. */
   const proximoDesarme = new Map();
   /** Instante (s) em que o dono atual passou a ter a bola (B8: só passa ou chuta depois de `TEMPO_MIN_POSSE`). */
@@ -493,6 +496,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     if (passePendente) passePendente.resultado = 'errado';
     if (chutePendente) chutePendente.resultado = gol ? 'gol' : 'fora';
     passePendente = null;
+    tentativasReceptor = 0;
     chutePendente = null;
   }
 
@@ -523,6 +527,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       else passePendente.resultado = a.time === passePendente.time ? 'certo' : 'interceptado';
       passePendente = null;
     }
+    // D24: a marca de tentativa do destinatario vale so para o passe que rolava; quem toca a encerra.
+    tentativasReceptor = 0;
     if (chutePendente && chutePendente.time !== a.time) {
       chutePendente.resultado = a.funcao === 'goleiro' ? 'defesa' : 'bloqueado';
       chutePendente = null;
@@ -611,10 +617,10 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         dominar(a);
         return;
       }
-      if (ehReceptor) receptorTentou = true;
+      if (ehReceptor) tentativasReceptor += 1;
     }
     // Ninguém dominou e a bola já saiu do raio do destinatário que tentou: erro dele.
-    if (receptor && receptorTentou && Math.hypot(receptor.corpo.x - bola.x, receptor.corpo.y - bola.y) > JOGADOR.raioControle) {
+    if (receptor && tentativasReceptor > 0 && Math.hypot(receptor.corpo.x - bola.x, receptor.corpo.y - bola.y) > JOGADOR.raioControle) {
       espirrarBola(receptor);
     }
   }
@@ -626,7 +632,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    */
   function destinatarioDoPasse() {
     if (!passePendente || passePendente.para === null || passePendente.para === passePendente.de) {
-      receptorTentou = false;
+      tentativasReceptor = 0;
       return null;
     }
     const a = atleta(passePendente.para);
@@ -642,6 +648,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    * @param {Atleta} a
    */
   function espirrarBola(a) {
+    espirros.push({
+      t: passos / TEMPO.fisicaHz,
+      id: a.id,
+      tentativas: tentativasReceptor,
+      distancia: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y),
+    });
     const { vx, vy } = sortearEspirro(a.corpo, bola, aleatorio);
     bola.vx = vx;
     bola.vy = vy;
@@ -651,7 +663,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     bola.vzImpacto = 0;
     if (passePendente) passePendente.resultado = 'errado';
     passePendente = null;
-    receptorTentou = false;
+    tentativasReceptor = 0;
     proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
   }
 
@@ -1016,6 +1028,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     dominar: (id) => dominar(atleta(id)),
     registrarPasse,
     registrarChute,
+    espirros,
   };
   return { sim, interno };
 }

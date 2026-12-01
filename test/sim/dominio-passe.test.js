@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
+import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
 import { retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
 import { distanciaParadaBola } from '../../src/nucleo/cinematica.js';
@@ -163,4 +164,76 @@ test('D24: velocidadeParaParar e a inversa de distanciaParadaBola; distancia zer
   for (const d of [0.1, 1, 3, 10, 40]) assert.ok(Math.abs(distanciaParadaBola(velocidadeParaParar(d)) - d) < 1e-9);
   assert.equal(velocidadeParaParar(0), 0);
   assert.equal(velocidadeParaParar(-1), 0);
+});
+
+test('D24: a marca de tentativa nao vaza para o passe seguinte: sem tentativa nao ha espirro (dois passes seguidos)', () => {
+  let comTentativaAntes = 0;
+  for (let seed = 1; seed <= 150; seed++) {
+    const nucleo = passe({ seed, controle: 0.5, velocidade: 15 });
+    const { interno, sim } = nucleo;
+    const { resultado } = resolver(nucleo);
+    if (resultado !== 'certo') continue;
+    comTentativaAntes += 1;
+    // Segundo passe: casa-9 (dono) para casa-10, que espera longe e atras da bola (sem impedimento).
+    Object.assign(interno.corpo('casa-10'), { x: 20, y: 34, vx: 0, vy: 0 });
+    const c9 = interno.corpo('casa-9');
+    Object.assign(c9, { vx: 0, vy: 0 });
+    Object.assign(interno.bola, { x: c9.x, y: c9.y, z: 0.11, vx: 0, vy: 0, vz: 0, dono: null });
+    lancar(interno.bola, 15, Math.PI, 0);
+    interno.registrarPasse({ de: 'casa-9', para: 'casa-10', xDest: 20, yDest: 34 });
+    const antes = interno.espirros.length;
+    // Bola a ~28 m do destinatario, longe do raio de controle dele: nada de espirro nos primeiros 0,5 s.
+    for (let i = 0; i < 30; i++) sim.passo();
+    assert.equal(interno.espirros.length, antes, `seed ${seed}: espirro sem tentativa no passe seguinte`);
+  }
+  assert.ok(comTentativaAntes >= 100, `so ${comTentativaAntes} passes certos para encadear`);
+});
+
+test('D24: toque de outro jogador encerra a marca de tentativa do passe anterior', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const nucleo = passe({ seed, controle: 0, velocidade: 8, distancia: 6 });
+    const { interno, sim } = nucleo;
+    // Roda ate o destinatario ter tentado (a bola chega ao raio dele) e entao outro jogador toca antes do desfecho.
+    let n = 0;
+    while (n < 400 && Math.hypot(interno.corpo('casa-9').x - interno.bola.x, interno.corpo('casa-9').y - interno.bola.y) > 0.7) {
+      sim.passo();
+      n += 1;
+    }
+    sim.passo();
+    interno.registrarToque('casa-8');
+    // Novo passe para outro destinatario longe: sem espirro nos primeiros passos.
+    Object.assign(interno.corpo('casa-10'), { x: 20, y: 20, vx: 0, vy: 0 });
+    Object.assign(interno.bola, { x: 50, y: 34, z: 0.11, vx: 0, vy: 0, vz: 0, dono: null });
+    lancar(interno.bola, 15, Math.PI, 0);
+    interno.registrarPasse({ de: 'casa-8', para: 'casa-10', xDest: 20, yDest: 20 });
+    const antes = interno.espirros.length;
+    for (let i = 0; i < 20; i++) sim.passo();
+    assert.equal(interno.espirros.length, antes, `seed ${seed}`);
+  }
+});
+
+test('D24: partidas (12 seeds, 300 s): todo espirro tem tentativa e acontece a no maximo 1,5 m do destinatario', () => {
+  let total = 0;
+  let passes = 0;
+  let maior = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const { sim, interno } = criarNucleoSimulacao({
+      casa: criarEsquema('4-3-3'),
+      visitante: criarEsquema('4-4-2'),
+      seed,
+      duracao: 300,
+      cenario: 'partida',
+    });
+    sim.avancar(300);
+    passes += sim.eventos().filter((e) => e.tipo === 'passe').length;
+    for (const e of interno.espirros) {
+      total += 1;
+      maior = Math.max(maior, e.distancia);
+      assert.ok(e.tentativas >= 1, `seed ${seed} t=${e.t}: espirro sem tentativa`);
+      assert.ok(e.distancia <= 1.5, `seed ${seed} t=${e.t}: espirro com a bola a ${e.distancia} m de ${e.id}`);
+    }
+  }
+  assert.ok(passes > 100, `so ${passes} passes`);
+  // Sanidade: o mecanismo atua, mas nao e a maioria dos passes.
+  assert.ok(total <= passes * 0.4, `${total} espirros em ${passes} passes (maior distancia ${maior})`);
 });
