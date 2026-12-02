@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Futebol Tático</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header class="barra" role="toolbar" aria-label="Controles">
+    <div class="barra-grupo">
+      <label class="rotulo">Esquema
+        <select id="esquema-escolha"><option>4-3-3</option></select>
+      </label>
+      <label class="rotulo">Adversário
+        <select id="adversario-escolha"><option>4-4-2 pressão alta</option></select>
+      </label>
+      <label class="rotulo">Cenário
+        <select id="cenario-escolha"><option value="partida">Partida corrida</option></select>
+      </label>
+      <label class="rotulo">Duração (s)
+        <input type="text" id="duracao-escolha" class="campo-curto" inputmode="numeric" value="300" title="Duração da partida corrida em segundos simulados (10 a 5400); os outros cenários têm duração fixa">
+      </label>
+      <label class="rotulo">Seed
+        <input type="text" id="seed-escolha" class="campo-curto" inputmode="numeric" value="42" title="Mesma seed repete a jogada; outra seed muda">
+      </label>
+      <button type="button" id="seed-sortear" title="Sorteia uma seed nova">Sortear</button>
+      <span id="cenario-erro" class="cenario-erro" role="alert" hidden></span>
+    </div>
+
+    <div class="barra-grupo" role="group" aria-label="Simulação">
+      <button type="button" id="sim-play" aria-label="Iniciar">▶</button>
+      <button type="button" id="sim-pausa" disabled aria-label="Pausar">⏸</button>
+      <div class="segmentos" role="group" aria-label="Velocidade">
+        <button type="button" id="sim-vel-05" data-velocidade="0.5" aria-pressed="false">0,5×</button>
+        <button type="button" id="sim-vel-1" data-velocidade="1" aria-pressed="true">1×</button>
+        <button type="button" id="sim-vel-2" data-velocidade="2" aria-pressed="false">2×</button>
+        <button type="button" id="sim-vel-4" data-velocidade="4" aria-pressed="false">4×</button>
+      </div>
+      <button type="button" id="sim-reiniciar" aria-label="Reiniciar" title="Reinicia a partida com a mesma seed: a jogada se repete">⟲</button>
+      <button type="button" id="sim-parar" disabled title="Descarta a simulação e volta a editar a prancheta">Editar</button>
+    </div>
+
+    <div class="barra-grupo" role="group" aria-label="Fase do jogo">
+      <span class="rotulo-texto">Fase</span>
+      <div class="segmentos">
+        <button type="button" id="fase-ataque" class="ativo" aria-pressed="true">Ataque</button>
+        <button type="button" id="fase-defesa" aria-pressed="false">Defesa</button>
+        <button type="button" id="fase-transicao" aria-pressed="false">Transição</button>
+      </div>
+    </div>
+
+    <div class="barra-grupo" role="group" aria-label="Setas de passe">
+      <button type="button" id="modo-passes" aria-pressed="false" title="Arraste de um jogador a outro para criar a seta; clique na seta para mudar o peso (1, 2, 3)">Setas de passe</button>
+      <button type="button" id="passe-remover" disabled title="Remove a seta selecionada (Delete ou botão direito)">Remover seta</button>
+    </div>
+
+    <button type="button" id="tema-alternar" class="barra-tema" aria-pressed="false">Tema</button>
+  </header>
+
+  <main class="corpo">
+    <section id="campo-area" class="campo-area" aria-label="Campo">
+      <canvas id="campo" role="img" aria-label="Campo de futebol visto de cima, 105 por 68 metros"></canvas>
+      <div id="placar" class="placar" role="group" aria-label="Placar e relógio">
+        <span class="placar-time">Casa</span>
+        <span id="placar-casa" class="placar-gols">0</span>
+        <span class="placar-x" aria-hidden="true">×</span>
+        <span id="placar-visitante" class="placar-gols">0</span>
+        <span class="placar-time">Visitante</span>
+        <span id="placar-relogio" class="placar-relogio" aria-label="Tempo de jogo">00:00</span>
+        <span id="placar-fase" class="placar-fase" role="status"></span>
+      </div>
+    </section>
+
+    <aside id="painel" class="painel" aria-label="Painel do time e do jogador">
+      <button type="button" id="gaveta-alternar" class="gaveta-alca" aria-expanded="false" aria-controls="painel-conteudo">
+        Time e jogador
+        <span class="gaveta-seta" aria-hidden="true"></span>
+      </button>
+      <div id="painel-conteudo" class="painel-conteudo">
+        <section class="painel-secao" aria-labelledby="time-titulo">
+          <h2 id="time-titulo">Time</h2>
+          <div id="time-form" class="painel-form"></div>
+        </section>
+
+        <section class="painel-secao" aria-labelledby="jogador-titulo">
+          <h2 id="jogador-titulo">Jogador</h2>
+          <p id="painel-vazio" class="vazio">Nenhum jogador selecionado. Toque em um jogador no campo.</p>
+          <div id="painel-form" class="painel-form"></div>
+        </section>
+
+        <section class="painel-secao" aria-labelledby="esquemas-titulo">
+          <h2 id="esquemas-titulo">Esquemas</h2>
+          <div class="pj-linha">
+            <label for="esquema-nome">Nome do esquema</label>
+            <input type="text" id="esquema-nome" maxlength="60" autocomplete="off">
+            <button type="button" id="esquema-salvar">Salvar</button>
+          </div>
+          <div class="pj-linha pj-linha-acao">
+            <label for="salvos-escolha">Esquemas salvos</label>
+            <select id="salvos-escolha"></select>
+            <button type="button" id="salvo-carregar">Carregar</button>
+          </div>
+          <div class="pj-linha">
+            <label for="esquema-texto">Texto do esquema (JSON)</label>
+            <textarea id="esquema-texto" rows="4" spellcheck="false" placeholder="Exporte para copiar o esquema ou cole aqui um texto exportado e importe."></textarea>
+          </div>
+          <div class="painel-acoes">
+            <button type="button" id="esquema-exportar">Exportar texto</button>
+            <button type="button" id="esquema-importar">Importar texto</button>
+          </div>
+          <div id="esquema-mensagem" class="mensagem" role="status" hidden></div>
+        </section>
+      </div>
+    </aside>
+  </main>
+
+  <section id="replay" class="replay" aria-label="Replay" hidden>
+    <label for="replay-linha" class="rotulo-texto">Linha do tempo</label>
+    <input type="range" id="replay-linha" min="0" max="0" step="1" value="0" disabled title="Pause ou termine a partida e arraste para rever um instante; Play retoma ao vivo">
+    <span id="replay-tempo" class="replay-tempo" role="status"></span>
+  </section>
+
+  <footer class="rodape">
+    <div class="rodape-grupo" role="group" aria-label="Overlays">
+      <span class="rotulo-texto">Overlays</span>
+      <button type="button" id="overlay-rede" disabled aria-pressed="false" title="Pause ou termine a partida para ligar">Rede de passes</button>
+      <button type="button" id="overlay-cobertura" disabled aria-pressed="false" title="Pause ou termine a partida para ligar">Cobertura</button>
+      <button type="button" id="overlay-linhas" disabled aria-pressed="false" title="Pause ou termine a partida para ligar">Linhas livres</button>
+      <button type="button" id="overlay-buracos" disabled aria-pressed="false" title="Pause ou termine a partida para ligar">Buracos</button>
+    </div>
+    <div id="overlay-legenda" class="overlay-legenda" role="status" hidden></div>
+    <div id="estatisticas" class="estatisticas" aria-label="Estatísticas">
+      <span class="rotulo-texto">Estatísticas</span>
+      <div id="estatisticas-corpo" class="estatisticas-corpo"><span class="vazio">sem partida</span></div>
+    </div>
+  </footer>
+
+  <script type="module" src="src/ui/principal.js"></script>
+</body>
+</html>

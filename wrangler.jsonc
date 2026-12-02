@@ -1,0 +1,9 @@
+{
+  // Publica a prancheta como site estático na Cloudflare (Workers com assets).
+  // Sem build: a raiz do repositório é o site; o .assetsignore tira o que não é do site.
+  "name": "fut-tatico",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./"
+  }
+}

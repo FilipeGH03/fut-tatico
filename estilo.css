@@ -1,0 +1,648 @@
+/* Futebol Tático: tema claro e escuro por variáveis CSS (o canvas lê as --campo-*). */
+
+:root {
+  color-scheme: light;
+  --fundo: #f3f5f2;
+  --superficie: #ffffff;
+  --superficie-2: #e9ede8;
+  --borda: #cbd3c9;
+  --texto: #1b241c;
+  --texto-suave: #5a665b;
+  --destaque: #1f7a3d;
+  --destaque-texto: #ffffff;
+  --foco: #0b5cad;
+  --erro: #b42318;
+
+  --campo-fundo: #dfe6dc;
+  --campo-grama-1: #4fa35c;
+  --campo-grama-2: #468f52;
+  --campo-linha: #ffffff;
+  --campo-rede: rgba(255, 255, 255, 0.35);
+  --jogador-corpo: #1d4ed8;
+  --jogador-goleiro: #d97706;
+  --jogador-texto: #ffffff;
+  --jogador-borda: #ffffff;
+  --jogador-selecao: #facc15;
+  --zona-preenchimento: rgba(250, 204, 21, 0.18);
+  --zona-borda: #facc15;
+  --seta-cor: #ffffff;
+  --seta-selecao: #facc15;
+  --seta-fantasma: rgba(255, 255, 255, 0.7);
+  --jogador-visitante: #b91c1c;
+  --jogador-goleiro-visitante: #7e22ce;
+  --bola-corpo: #ffffff;
+  --bola-borda: #111827;
+  --bola-sombra: #000000;
+  --linha-livre: #86efac;
+  --linha-bloqueada: #450a0a;
+  --buraco-cor: #fb923c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) {
+    color-scheme: dark;
+    --fundo: #121712;
+    --superficie: #1b221b;
+    --superficie-2: #252e25;
+    --borda: #364136;
+    --texto: #e6ece6;
+    --texto-suave: #9aa89a;
+    --destaque: #4cc26e;
+    --destaque-texto: #0c1a0f;
+    --foco: #7db8f0;
+    --erro: #ff8a80;
+
+    --campo-fundo: #0d120d;
+    --campo-grama-1: #2c6a39;
+    --campo-grama-2: #265e32;
+    --campo-linha: #e8efe8;
+    --campo-rede: rgba(255, 255, 255, 0.18);
+    --jogador-corpo: #3b82f6;
+    --jogador-goleiro: #f59e0b;
+    --jogador-texto: #0b1220;
+    --jogador-borda: #e8efe8;
+    --jogador-selecao: #fde047;
+    --zona-preenchimento: rgba(253, 224, 71, 0.16);
+    --zona-borda: #fde047;
+    --seta-cor: #ffffff;
+    --seta-selecao: #fde047;
+    --seta-fantasma: rgba(255, 255, 255, 0.7);
+    --jogador-visitante: #f87171;
+    --jogador-goleiro-visitante: #c084fc;
+    --bola-corpo: #ffffff;
+    --bola-borda: #111827;
+    --bola-sombra: #000000;
+    --linha-livre: #4ade80;
+    --linha-bloqueada: #f87171;
+    --buraco-cor: #fb923c;
+  }
+}
+
+:root[data-tema="escuro"] {
+  color-scheme: dark;
+  --fundo: #121712;
+  --superficie: #1b221b;
+  --superficie-2: #252e25;
+  --borda: #364136;
+  --texto: #e6ece6;
+  --texto-suave: #9aa89a;
+  --destaque: #4cc26e;
+  --destaque-texto: #0c1a0f;
+  --foco: #7db8f0;
+  --erro: #ff8a80;
+
+  --campo-fundo: #0d120d;
+  --campo-grama-1: #2c6a39;
+  --campo-grama-2: #265e32;
+  --campo-linha: #e8efe8;
+  --campo-rede: rgba(255, 255, 255, 0.18);
+  --jogador-corpo: #3b82f6;
+  --jogador-goleiro: #f59e0b;
+  --jogador-texto: #0b1220;
+  --jogador-borda: #e8efe8;
+  --jogador-selecao: #fde047;
+  --zona-preenchimento: rgba(253, 224, 71, 0.16);
+  --zona-borda: #fde047;
+  --seta-cor: #ffffff;
+  --seta-selecao: #fde047;
+  --seta-fantasma: rgba(255, 255, 255, 0.7);
+  --jogador-visitante: #f87171;
+  --jogador-goleiro-visitante: #c084fc;
+  --bola-corpo: #ffffff;
+  --bola-borda: #111827;
+  --bola-sombra: #000000;
+  --linha-livre: #4ade80;
+  --linha-bloqueada: #f87171;
+  --buraco-cor: #fb923c;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--fundo);
+  color: var(--texto);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--foco);
+  outline-offset: 2px;
+}
+
+/* Botões e campos */
+
+button,
+select,
+.campo-curto {
+  font: inherit;
+  color: var(--texto);
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 0.35rem 0.7rem;
+  min-height: 2.1rem;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--superficie-2);
+}
+
+button:disabled,
+select:disabled,
+.campo-curto:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+button[aria-pressed="true"],
+button.ativo {
+  background: var(--destaque);
+  border-color: var(--destaque);
+  color: var(--destaque-texto);
+}
+
+.rotulo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.75rem;
+  color: var(--texto-suave);
+}
+
+.campo-curto {
+  width: 6rem;
+}
+
+.cenario-erro {
+  color: var(--erro);
+  font-size: 0.8rem;
+  align-self: center;
+}
+
+.rotulo-texto {
+  font-size: 0.75rem;
+  color: var(--texto-suave);
+}
+
+.vazio {
+  color: var(--texto-suave);
+  margin: 0;
+}
+
+/* Barra superior */
+
+.barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem 1.25rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borda);
+}
+
+.barra-grupo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.barra-tema {
+  margin-left: auto;
+}
+
+.segmentos {
+  display: flex;
+}
+
+.segmentos button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+
+.segmentos button:first-child {
+  border-radius: 6px 0 0 6px;
+  margin-left: 0;
+}
+
+.segmentos button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+/* Corpo: campo + painel */
+
+.corpo {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+}
+
+.campo-area {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--campo-fundo);
+}
+
+.campo-area canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  /* Arrastar jogador com o dedo não pode rolar a página. */
+  touch-action: none;
+}
+
+.campo-area canvas.sobre-jogador {
+  cursor: grab;
+}
+
+.campo-area canvas.arrastando {
+  cursor: grabbing;
+}
+
+/* Modo setas de passe: arrastar de um jogador a outro, clicar na seta alterna o peso. */
+.campo-area canvas.modo-passes {
+  cursor: crosshair;
+}
+
+.campo-area canvas.modo-passes.sobre-jogador,
+.campo-area canvas.modo-passes.sobre-seta {
+  cursor: pointer;
+}
+
+.painel {
+  background: var(--superficie);
+  border-left: 1px solid var(--borda);
+  overflow-y: auto;
+}
+
+.painel-conteudo {
+  padding: 0.9rem;
+}
+
+.painel h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.painel-secao + .painel-secao {
+  margin-top: 1.1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--borda);
+}
+
+.painel input[type="text"],
+.painel textarea {
+  font: inherit;
+  color: var(--texto);
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  min-width: 0;
+  width: 100%;
+}
+
+.painel textarea {
+  resize: vertical;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.8rem;
+}
+
+.painel-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.mensagem {
+  margin-top: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--destaque);
+  border-radius: 6px;
+  max-height: 10rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.mensagem[hidden] {
+  display: none;
+}
+
+.mensagem[data-tipo="erro"] {
+  border-color: var(--erro);
+  color: var(--erro);
+}
+
+.mensagem p {
+  margin: 0;
+}
+
+.painel fieldset {
+  margin: 0.6rem 0 0;
+  padding: 0.4rem 0.6rem 0.6rem;
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.painel legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+
+.pj-linha {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.1rem 0.5rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+
+.pj-linha[hidden] {
+  display: none;
+}
+
+.pj-linha label {
+  color: var(--texto-suave);
+  grid-column: 1 / -1;
+}
+
+.pj-linha select,
+.pj-linha input[type="range"],
+.pj-linha input[type="text"],
+.pj-linha textarea {
+  min-width: 0;
+  width: 100%;
+}
+
+.pj-linha select,
+.pj-linha textarea {
+  grid-column: 1 / -1;
+}
+
+.pj-linha-acao select {
+  grid-column: auto;
+}
+
+.pj-valor {
+  min-width: 3.6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pj-nota {
+  margin: 0.4rem 0 0;
+  color: var(--texto-suave);
+}
+
+.painel .segmentos {
+  margin-top: 0.2rem;
+}
+
+.gaveta-alca {
+  display: none;
+}
+
+/* Linha do tempo do replay (C7) */
+
+.replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.4rem 0.9rem;
+  background: var(--superficie);
+  border-top: 1px solid var(--borda);
+}
+
+.replay[hidden] {
+  display: none;
+}
+
+.replay input[type="range"] {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 2rem;
+  accent-color: var(--destaque);
+}
+
+.replay-tempo {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Rodapé */
+
+.rodape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.25rem;
+  padding: 0.5rem 0.9rem;
+  background: var(--superficie);
+  border-top: 1px solid var(--borda);
+}
+
+.rodape-grupo,
+.estatisticas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.overlay-legenda {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+}
+
+.overlay-legenda[hidden] {
+  display: none;
+}
+
+.overlay-legenda p {
+  margin: 0;
+}
+
+.estatisticas-corpo {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.estat-tabela {
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.estat-tabela th,
+.estat-tabela td {
+  padding: 0.1rem 0.6rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.estat-tabela th {
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+
+.estat-tabela th:first-child,
+.estat-tabela tbody th {
+  text-align: left;
+}
+
+.estat-tabela tbody th {
+  color: var(--texto);
+}
+
+/* Celular: o painel lateral vira uma gaveta embaixo do campo (abaixo de 700 px) */
+
+@media (max-width: 699.98px) {
+  body {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .corpo {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+  }
+
+  .campo-area {
+    flex: none;
+    /* Proporção do campo (105 x 68 m) mais a margem de 3 m de cada lado. */
+    aspect-ratio: 111 / 74;
+  }
+
+  .painel {
+    border-left: 0;
+    border-top: 1px solid var(--borda);
+    overflow: visible;
+  }
+
+  .gaveta-alca {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.9rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--superficie-2);
+    font-weight: 600;
+  }
+
+  .gaveta-seta {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-135deg);
+    transition: transform 0.2s;
+  }
+
+  .painel.aberta .gaveta-seta {
+    transform: rotate(45deg);
+  }
+
+  .painel-conteudo {
+    display: none;
+    max-height: 50dvh;
+    overflow-y: auto;
+  }
+
+  .painel.aberta .painel-conteudo {
+    display: block;
+  }
+
+  .barra-tema {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gaveta-seta {
+    transition: none;
+  }
+}
+
+/* Placar e relógio sobre o campo (C6) */
+
+.placar {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.15rem 0.6rem;
+  max-width: calc(100% - 1rem);
+  padding: 0.25rem 0.8rem;
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+  background: var(--superficie);
+  color: var(--texto);
+  font-variant-numeric: tabular-nums;
+  /* Não rouba o toque do campo. */
+  pointer-events: none;
+}
+
+.placar-time {
+  font-size: 0.75rem;
+  color: var(--texto-suave);
+}
+
+.placar-gols {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.placar-relogio {
+  font-weight: 600;
+  padding-left: 0.6rem;
+  border-left: 1px solid var(--borda);
+}
+
+.placar-fase {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--destaque);
+}
+
+.placar-fase:empty {
+  display: none;
+}
