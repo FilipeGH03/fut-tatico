@@ -17,8 +17,16 @@
         <select id="adversario-escolha"><option>4-4-2 pressão alta</option></select>
       </label>
       <label class="rotulo">Cenário
-        <select id="cenario-escolha" disabled><option>Partida corrida</option></select>
+        <select id="cenario-escolha"><option value="partida">Partida corrida</option></select>
       </label>
+      <label class="rotulo">Duração (s)
+        <input type="text" id="duracao-escolha" class="campo-curto" inputmode="numeric" value="300" title="Duração da partida corrida em segundos simulados (10 a 5400); os outros cenários têm duração fixa">
+      </label>
+      <label class="rotulo">Seed
+        <input type="text" id="seed-escolha" class="campo-curto" inputmode="numeric" value="42" title="Mesma seed repete a jogada; outra seed muda">
+      </label>
+      <button type="button" id="seed-sortear" title="Sorteia uma seed nova">Sortear</button>
+      <span id="cenario-erro" class="cenario-erro" role="alert" hidden></span>
     </div>
 
     <div class="barra-grupo" role="group" aria-label="Simulação">

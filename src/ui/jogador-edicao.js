@@ -1,6 +1,6 @@
 // @ts-check
 
-import { FUNCOES, paraMetros } from '../nucleo/esquema.js';
+import { ESCANTEIOS, FUNCOES, funcaoEscanteio, paraMetros } from '../nucleo/esquema.js';
 import { limitar, limitar01 } from '../nucleo/util.js';
 
 /**
@@ -157,6 +157,37 @@ export function comCobre(esquema, id, cobre) {
     }
   }
   return editarJogador(esquema, id, (j) => ({ ...j, cobre }));
+}
+
+/**
+ * Valores de escanteio que o jogador pode ter (D27): o goleiro só "fica".
+ * @param {Esquema} esquema
+ * @param {number} id
+ * @returns {string[]}
+ */
+export function escanteiosPermitidos(esquema, id) {
+  const j = jogadorPorId(esquema, id);
+  if (!j) return [];
+  return j.funcao === 'goleiro' ? ['fica'] : [...ESCANTEIOS];
+}
+
+/**
+ * Onde o jogador vai no escanteio a favor (D27). Valor igual ao padrão da
+ * função remove o campo (o jogador segue o padrão se mudar de função); o
+ * goleiro só aceita "fica". Valor desconhecido lança erro.
+ * @param {Esquema} esquema
+ * @param {number} id
+ * @param {string} valor
+ * @returns {Esquema}
+ */
+export function comEscanteio(esquema, id, valor) {
+  if (!escanteiosPermitidos(esquema, id).includes(valor)) {
+    throw new Error(`Escanteio "${String(valor)}" não permitido para o jogador ${id}.`);
+  }
+  return editarJogador(esquema, id, (j) => {
+    const { escanteio: _antigo, ...resto } = j;
+    return funcaoEscanteio(resto) === valor ? resto : { ...resto, escanteio: /** @type {any} */ (valor) };
+  });
 }
 
 /**

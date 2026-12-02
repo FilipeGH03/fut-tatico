@@ -1,5 +1,6 @@
 // @ts-check
 
+import { funcaoEscanteio } from '../nucleo/esquema.js';
 import {
   CAMPOS_ATRIBUTO,
   CAMPOS_ESTILO,
@@ -8,7 +9,9 @@ import {
   alvoPadrao,
   comAtributo,
   comCobre,
+  comEscanteio,
   comEstilo,
+  escanteiosPermitidos,
   comFuncao,
   comMarcacaoIndividual,
   comMarcacaoZona,
@@ -36,6 +39,12 @@ const ROTULO_FUNCAO = Object.freeze({
   meia: 'Meia',
   ponta: 'Ponta',
   atacante: 'Atacante',
+});
+
+const ROTULO_ESCANTEIO = Object.freeze({
+  area: 'Área',
+  entrada: 'Entrada da área',
+  fica: 'Fica',
 });
 
 const ROTULO_ATRIBUTO = Object.freeze({
@@ -198,6 +207,26 @@ export function criarPainel(raiz, opcoes) {
       if (m.tipo === 'individual') selAlvo.value = String(m.alvo);
     });
     partes.push(el('fieldset', {}, [el('legend', {}, ['Marcação']), tipos, linhaZona, linhaAlvo]));
+
+    // Escanteio a favor (D27)
+    const selEscanteio = el('select', { 'data-campo': 'escanteio' });
+    selEscanteio.addEventListener('change', () => aoEditar((e) => comEscanteio(e, id, selEscanteio.value)));
+    sincronizadores.push((atual, esquema) => {
+      const permitidos = escanteiosPermitidos(esquema, id);
+      const padrao = funcaoEscanteio({ funcao: atual.funcao });
+      selEscanteio.replaceChildren(
+        ...permitidos.map((v) =>
+          el('option', { value: v }, [
+            `${ROTULO_ESCANTEIO[/** @type {keyof typeof ROTULO_ESCANTEIO} */ (v)]}${v === padrao ? ' (padrão)' : ''}`,
+          ]),
+        ),
+      );
+      selEscanteio.value = funcaoEscanteio(atual);
+      selEscanteio.disabled = permitidos.length < 2;
+    });
+    partes.push(
+      el('fieldset', {}, [el('legend', {}, ['Escanteio a favor']), campo('Onde vai no escanteio', selEscanteio)]),
+    );
 
     // Cobre
     const selCobre = el('select', { 'data-campo': 'cobre' });

@@ -145,7 +145,8 @@ body {
 /* Botões e campos */
 
 button,
-select {
+select,
+.campo-curto {
   font: inherit;
   color: var(--texto);
   background: var(--superficie);
@@ -164,7 +165,8 @@ button:hover:not(:disabled) {
 }
 
 button:disabled,
-select:disabled {
+select:disabled,
+.campo-curto:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
@@ -182,6 +184,16 @@ button.ativo {
   gap: 0.15rem;
   font-size: 0.75rem;
   color: var(--texto-suave);
+}
+
+.campo-curto {
+  width: 6rem;
+}
+
+.cenario-erro {
+  color: var(--erro);
+  font-size: 0.8rem;
+  align-self: center;
 }
 
 .rotulo-texto {
