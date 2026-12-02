@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAMPO } from '../../src/nucleo/campo.js';
 import { criarEsquema, FORMACOES } from '../../src/nucleo/esquema.js';
+import { DIST_MIN } from '../../src/sim/jogador.js';
 import { CENTRO, MARGEM_SAIDA, restringirNaSaida } from '../../src/sim/regras.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 
@@ -23,6 +24,19 @@ function conferir(estado, cobradorTime, bola, rotulo) {
   return erros;
 }
 
+/** D11: distância mínima entre corpos (0,8 m, tolerância de 1 mm). */
+function distanciasMinimas(estado, rotulo) {
+  const erros = [];
+  const js = estado.jogadores;
+  for (let i = 0; i < js.length; i++) {
+    for (let k = i + 1; k < js.length; k++) {
+      const d = Math.hypot(js[i].x - js[k].x, js[i].y - js[k].y);
+      if (d < DIST_MIN - 1e-3) erros.push(`${rotulo}: ${js[i].id} e ${js[k].id} a ${d.toFixed(3)} m`);
+    }
+  }
+  return erros;
+}
+
 /**
  * Roda a partida passo a passo e confere, no instante de cada primeiro toque de saída
  * (o primeiro passe depois do início e o primeiro depois de cada gol), os dois requisitos.
@@ -38,6 +52,7 @@ function varrer({ casa, visitante, seed, duracao }) {
   const erros = [];
   while (!sim.terminou()) {
     sim.passo();
+    if (esperando) erros.push(...distanciasMinimas(sim.estado(), `seed ${seed} t=${sim.estado().t.toFixed(2)}`));
     const ev = sim.eventos();
     for (; vistos < ev.length; vistos++) {
       const e = ev[vistos];
@@ -96,7 +111,7 @@ test('saida inicial: tambem vale na pausa da saida (jogadores de fora do circulo
   while (sim.eventos().length === 0 && !sim.terminou()) {
     const e = sim.estado();
     const erros = conferir(e, 'casa', e.bola, `passo ${passos}`);
-    assert.deepEqual(erros, []);
+    assert.deepEqual([...erros, ...distanciasMinimas(e, `passo ${passos}`)], []);
     sim.passo();
     passos += 1;
   }

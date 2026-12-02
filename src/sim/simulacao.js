@@ -6,7 +6,7 @@ import { validarEsquema } from '../nucleo/esquema.js';
 import { limitarAoCampoMetros } from '../nucleo/util.js';
 import { criarBola, lancar, passoBola } from './bola.js';
 import { montarCenario, obterCenario } from './cenarios.js';
-import { criarJogador, limitarAoCampoComMargem, passoJogadores } from './jogador.js';
+import { DIST_MIN, criarJogador, limitarAoCampoComMargem, passoJogadores, resolverColisoes } from './jogador.js';
 import {
   ALTURA_DOMINIO,
   INTERVALO_DESARME,
@@ -205,6 +205,8 @@ const PASSOS_POR_HIST = Math.round(TEMPO.fisicaHz / HIST_HZ);
 
 /** Passos de física por pausa de reposição / de gol. */
 const PASSOS_PAUSA_REPOSICAO = Math.round(PAUSA_REPOSICAO * TEMPO.fisicaHz);
+/** B25: rodadas máximas de separar e reprojetar os corpos na saída de bola. */
+const ITERACOES_SAIDA = 20;
 const PASSOS_PAUSA_GOL = Math.round(PAUSA_GOL * TEMPO.fisicaHz);
 
 /** @typedef {'casa' | 'visitante'} Time */
@@ -504,12 +506,33 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    */
   function forcarPosicaoDaSaida() {
     if (!cobradorDaSaida) return;
+    projetarNaSaida();
+    // D11: a projeção de cada corpo isolado pode juntar dois na mesma borda; separa os pares e projeta de novo
+    // até os dois requisitos (região permitida e distância mínima) valerem juntos.
+    for (let it = 0; it < ITERACOES_SAIDA && !saidaConsistente(); it++) {
+      resolverColisoes(corpos);
+      projetarNaSaida();
+    }
+  }
+
+  /** Projeta cada corpo na região permitida da saída (campo próprio; adversários fora do círculo). */
+  function projetarNaSaida() {
     for (const a of atletas) {
       const c = a.corpo;
       const p = a === cobradorDaSaida ? restringirNaSaida(c, a.time, false, 0) : restringirNaSaida(c, a.time, a.time !== cobradorDaSaida.time);
       c.x = p.x;
       c.y = p.y;
     }
+  }
+
+  /** true se nenhum par de corpos está a menos de DIST_MIN (tolerância de 1 mm, D11). */
+  function saidaConsistente() {
+    for (let i = 0; i < corpos.length; i++) {
+      for (let k = i + 1; k < corpos.length; k++) {
+        if (Math.hypot(corpos[i].x - corpos[k].x, corpos[i].y - corpos[k].y) < DIST_MIN - 1e-4) return false;
+      }
+    }
+    return true;
   }
 
   /** Fim da pausa: começa a próxima reposição (saída depois do gol) ou volta ao jogo. */

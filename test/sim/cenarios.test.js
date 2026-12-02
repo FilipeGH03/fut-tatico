@@ -125,7 +125,15 @@ test('partida: comeca em saida, bola no centro com um cobrador da casa, os demai
     for (const j of e.jogadores) {
       if (j.id === dono) continue;
       // D25: a foto de defesa vale onde já é permitida; quem a tem no campo adversário ou no círculo central é recolocado.
-      assert.deepEqual({ x: j.x, y: j.y }, restringirNaSaida(esperado[j.id], j.time, j.time !== 'casa'), `${f} ${j.id}`);
+      const alvo = restringirNaSaida(esperado[j.id], j.time, j.time !== 'casa');
+      // D11: quem ficaria a menos de 0,8 m de outro (ex.: ao lado do cobrador, na linha do meio) é separado dele.
+      const apertado = e.jogadores.some((o) => {
+        if (o.id === j.id) return false;
+        const po = o.id === dono ? { x: cobrador.x, y: cobrador.y } : restringirNaSaida(esperado[o.id], o.time, o.time !== 'casa');
+        return Math.hypot(po.x - alvo.x, po.y - alvo.y) < 0.8;
+      });
+      if (!apertado) assert.deepEqual({ x: j.x, y: j.y }, alvo, `${f} ${j.id}`);
+      else assert.deepEqual(restringirNaSaida(j, j.time, j.time !== 'casa'), { x: j.x, y: j.y }, `${f} ${j.id} (separado, ainda na regiao permitida)`);
     }
   }
 });
