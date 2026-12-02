@@ -10,6 +10,8 @@ python -m http.server 8000
 
 Abra http://localhost:8000.
 
+Na Cloudflare (Workers & Pages ligado ao GitHub), não há build: o deploy é `npx wrangler deploy`, que publica a raiz como site estático pelo `wrangler.jsonc`. O `.assetsignore` deixa de fora testes, ferramentas e arquivos do repositório.
+
 ## Testar
 
 Requer Node 22 ou superior.
