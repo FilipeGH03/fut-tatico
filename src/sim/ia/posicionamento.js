@@ -15,10 +15,7 @@ import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
  *
  * Posição-alvo (no referencial normalizado do time, atacando para a direita):
  * 1. foto da fase (`posicoes[fase]`); na defesa a foto desenhada é a base (D14,
- *    D16): `alturaLinha` não desloca o bloco; no ataque a foto é relativa à
- *    bola (D26, {@link fotoAtaqueNaBola}): o bloco desloca em x para que a
- *    âncora ({@link ancoraAtaque}) fique na altura da bola; na transição não há
- *    esse ajuste;
+ *    D16): `alturaLinha` não desloca o bloco;
  * 2. largura: a abertura em y em torno do meio (0,5) é multiplicada por
  *    {@link fatorLargura} (largura 0,5 = foto como desenhada);
  * 3. deslize: o alvo anda a fração `compactacao · DESLIZE` do caminho até a bola,
@@ -53,36 +50,6 @@ export const DESLIZE = 0.4;
 /** Abertura em y com `largura` 0 e com `largura` 1 (fator sobre a foto). */
 export const LARGURA_MIN = 0.6;
 export const LARGURA_MAX = 1.4;
-
-/**
- * D26: funções candidatas a âncora do bloco de ataque, em ordem de preferência.
- * A âncora é o jogador desenhado mais recuado do primeiro grupo que existir no
- * esquema (normalmente um meia); sem nenhum, o jogador de linha mais recuado
- * fora da linha defensiva, e por fim o jogador de linha mais recuado.
- */
-export const FUNCOES_ANCORA = Object.freeze([Object.freeze(['meia']), Object.freeze(['volante'])]);
-
-/**
- * D26: altura (x normalizado) mínima da bola usada para deslocar o bloco de
- * ataque. Com a bola mais recuada (goleiro com ela, tiro de meta) o bloco fica
- * como se ela estivesse aqui (26 m do próprio gol), para o time não se enfiar
- * na própria área.
- */
-export const BOLA_MIN_BLOCO = 0.25;
-
-/**
- * D26: limite de trás (x normalizado, 10,5 m do próprio gol) para quem o desenho
- * põe atrás da âncora: se o deslocamento os levaria para trás disso, a parte de
- * trás do bloco é comprimida entre este limite e a bola, mantendo a ordem.
- */
-export const FUNDO_BLOCO = 0.1;
-
-/**
- * D26: limite da frente (x normalizado, 96,6 m) para quem o desenho põe à
- * frente da âncora: a parte da frente do bloco é comprimida entre a bola e este
- * limite quando o deslocamento passaria dele.
- */
-export const TOPO_BLOCO = 0.92;
 
 /** Funções que formam a linha defensiva. */
 export const FUNCOES_LINHA = Object.freeze(['zagueiro', 'lateral']);
@@ -174,66 +141,6 @@ export function linhaDefensiva(esquema) {
 }
 
 /**
- * Âncora do bloco de ataque (D26): o jogador desenhado mais recuado (foto de
- * ataque) do primeiro grupo de {@link FUNCOES_ANCORA} presente no esquema; sem
- * nenhum, o jogador de linha mais recuado fora da linha defensiva; sem esse, o
- * jogador de linha mais recuado. Empate: menor id. `null` só sem jogador de linha.
- * @param {Esquema} esquema
- * @returns {JogadorEsquema | null}
- */
-export function ancoraAtaque(esquema) {
-  const deLinha = esquema.jogadores.filter((j) => j.funcao !== 'goleiro');
-  const linha = linhaDefensiva(esquema);
-  const grupos = [
-    ...FUNCOES_ANCORA.map((funcoes) => deLinha.filter((j) => funcoes.includes(j.funcao))),
-    deLinha.filter((j) => !linha.has(j.id)),
-    deLinha,
-  ];
-  const grupo = grupos.find((g) => g.length > 0);
-  if (!grupo) return null;
-  return grupo.reduce((m, j) =>
-    j.posicoes.ataque.x < m.posicoes.ataque.x || (j.posicoes.ataque.x === m.posicoes.ataque.x && j.id < m.id) ? j : m,
-  );
-}
-
-/**
- * Foto de ataque relativa à bola (D26): x de cada jogador de linha com o bloco
- * deslocado para que a âncora fique na altura `bolaX` da bola (normalizada, do
- * próprio time). Quem o desenho põe à frente da âncora fica à frente da bola
- * pela mesma distância, e quem põe atrás fica atrás; a ordem em x se mantém.
- * Limites: a bola de referência não fica abaixo de {@link BOLA_MIN_BLOCO}; a
- * parte de trás é comprimida para não passar de {@link FUNDO_BLOCO} e a da
- * frente para não passar de {@link TOPO_BLOCO}. O goleiro não entra (fica na foto).
- * @param {Esquema} esquema
- * @param {number} bolaX x normalizado da bola (0-1, do próprio time)
- * @returns {Map<number, number>} id do esquema → x normalizado da foto deslocada
- */
-export function fotoAtaqueNaBola(esquema, bolaX) {
-  /** @type {Map<number, number>} */
-  const xs = new Map();
-  const ancora = ancoraAtaque(esquema);
-  const deLinha = esquema.jogadores.filter((j) => j.funcao !== 'goleiro');
-  if (!ancora) return xs;
-  const a = ancora.posicoes.ataque.x;
-  const ref = Math.max(limitar(bolaX, 0, 1), BOLA_MIN_BLOCO);
-  let atrasMax = 0;
-  let frenteMax = 0;
-  for (const j of deLinha) {
-    const d = j.posicoes.ataque.x - a;
-    if (d < atrasMax) atrasMax = d;
-    if (d > frenteMax) frenteMax = d;
-  }
-  // Fatores de compressão (1 = só desloca) de cada lado da âncora.
-  const sAtras = atrasMax < 0 && ref + atrasMax < FUNDO_BLOCO ? Math.max(0, ref - FUNDO_BLOCO) / -atrasMax : 1;
-  const sFrente = frenteMax > 0 && ref + frenteMax > TOPO_BLOCO ? Math.max(0, TOPO_BLOCO - ref) / frenteMax : 1;
-  for (const j of deLinha) {
-    const d = j.posicoes.ataque.x - a;
-    xs.set(j.id, ref + d * (d < 0 ? sAtras : sFrente));
-  }
-  return xs;
-}
-
-/**
  * Posições-alvo de todos os jogadores do time, em metros.
  * @param {Esquema} esquema
  * @param {Lado} time
@@ -251,15 +158,13 @@ export function alvosDoTime(esquema, time, fase, bola) {
   );
 
   const linha = linhaDefensiva(esquema);
-  // D26: no ataque a foto é relativa à bola; na transição e na defesa, não.
-  const noAtaque = fase === 'ataque' ? fotoAtaqueNaBola(esquema, b.x) : null;
 
   /** @type {Map<number, Ponto>} */
   const alvos = new Map();
   for (const j of esquema.jogadores) {
     const foto = j.posicoes[fase];
     const goleiro = j.funcao === 'goleiro';
-    let x = noAtaque?.get(j.id) ?? foto.x;
+    let x = foto.x;
     let y = foto.y;
     if (!goleiro) y = 0.5 + (y - 0.5) * fL;
     x += k * (b.x - x);

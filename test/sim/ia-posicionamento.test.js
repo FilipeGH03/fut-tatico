@@ -4,7 +4,6 @@ import {
   DESLIZE,
   DURACAO_TRANSICAO,
   alvosDoTime,
-  fotoAtaqueNaBola,
   atualizarMemoriaFases,
   criarMemoriaFases,
   faseDoTime,
@@ -32,46 +31,39 @@ function esquemaCom(formacao, time) {
 
 const doMeio = (e) => e.jogadores.filter((j) => j.funcao === 'meia' || j.funcao === 'volante');
 
-// D26 (B26): no ataque a foto é relativa à bola e o bloco a segue por inteiro em x
-// (ver bloco-ataque.test.js). O deslize puro em x passa a ser conferido na
-// transição; no ataque o deslize em y continua o mesmo.
 test('deslize: o alvo anda em direcao a bola exatamente compactacao · DESLIZE do deslocamento dela (casa e visitante)', () => {
   const b1 = { x: 30, y: 20 };
   const b2 = { x: 70, y: 50 };
   for (const lado of ['casa', 'visitante']) {
     for (const compactacao of [0, 0.3, 0.7, 1]) {
       const e = esquemaCom('4-3-3', { compactacao });
+      const a1 = alvosDoTime(e, lado, 'ataque', b1);
+      const a2 = alvosDoTime(e, lado, 'ataque', b2);
       const k = compactacao * DESLIZE;
-      for (const fase of ['transicao', 'ataque']) {
-        const a1 = alvosDoTime(e, lado, fase, b1);
-        const a2 = alvosDoTime(e, lado, fase, b2);
-        for (const j of e.jogadores) {
-          const dx = a2.get(j.id).x - a1.get(j.id).x;
-          const dy = a2.get(j.id).y - a1.get(j.id).y;
-          if (j.funcao === 'goleiro') continue; // preso na área: vale só a direção
-          if (fase === 'transicao') assert.ok(Math.abs(dx - k * (b2.x - b1.x)) < EPS, `${lado} ${j.id} c=${compactacao} dx=${dx}`);
-          assert.ok(Math.abs(dy - k * (b2.y - b1.y)) < EPS, `${lado} ${fase} ${j.id} c=${compactacao} dy=${dy}`);
-        }
+      for (const j of e.jogadores) {
+        const dx = a2.get(j.id).x - a1.get(j.id).x;
+        const dy = a2.get(j.id).y - a1.get(j.id).y;
+        if (j.funcao === 'goleiro') continue; // preso na área: vale só a direção
+        assert.ok(Math.abs(dx - k * (b2.x - b1.x)) < EPS, `${lado} ${j.id} c=${compactacao} dx=${dx}`);
+        assert.ok(Math.abs(dy - k * (b2.y - b1.y)) < EPS, `${lado} ${j.id} c=${compactacao} dy=${dy}`);
       }
     }
   }
 });
 
-// D26 (B26): conferido na transição, que usa a foto como desenhada; no ataque a
-// foto se desloca com a bola (bloco-ataque.test.js).
 test('deslize: compactacao 0 deixa a foto; o dobro da compactacao dobra o deslize', () => {
   const bola = { x: 80, y: 10 };
   const centro = { x: 52.5, y: 34 };
   const zero = esquemaCom('4-4-2', { compactacao: 0 });
-  const alvos = alvosDoTime(zero, 'casa', 'transicao', bola);
+  const alvos = alvosDoTime(zero, 'casa', 'ataque', bola);
   for (const j of zero.jogadores) {
-    const foto = paraMetros(j.posicoes.transicao, 'casa');
+    const foto = paraMetros(j.posicoes.ataque, 'casa');
     assert.ok(Math.hypot(alvos.get(j.id).x - foto.x, alvos.get(j.id).y - foto.y) < EPS, `${j.id} saiu da foto`);
   }
   const desloc = (c) => {
     const e = esquemaCom('4-4-2', { compactacao: c });
-    const a = alvosDoTime(e, 'casa', 'transicao', bola);
-    const r = alvosDoTime(e, 'casa', 'transicao', centro);
+    const a = alvosDoTime(e, 'casa', 'ataque', bola);
+    const r = alvosDoTime(e, 'casa', 'ataque', centro);
     return doMeio(e).map((j) => Math.hypot(a.get(j.id).x - r.get(j.id).x, a.get(j.id).y - r.get(j.id).y));
   };
   const d4 = desloc(0.4);
@@ -233,16 +225,11 @@ test('altura da linha (D16): nao reposiciona o bloco desenhado; sem deslize altu
       } else assert.ok(Math.abs(b.get(j.id).x - a.get(j.id).x) < EPS, `${formacao} ${j.id} fora da linha mudou`);
     }
   }
-  // Só na defesa: no ataque e na transição o teto não vale. No ataque a foto é a
-  // deslocada pela bola (D26, B26); na transição, a desenhada.
+  // Só na defesa: no ataque e na transição o teto não vale.
   const e = esquemaCom('4-4-2', { alturaLinha: 0, compactacao: 0 });
-  const noAtaque = fotoAtaqueNaBola(e, bola.x / L);
   for (const fase of ['ataque', 'transicao']) {
     const a = alvosDoTime(e, 'casa', fase, bola);
-    for (const j of e.jogadores) {
-      const x = fase === 'ataque' ? noAtaque.get(j.id) ?? j.posicoes.ataque.x : j.posicoes[fase].x;
-      assert.ok(Math.abs(a.get(j.id).x - x * L) < EPS, `${fase} ${j.id}`);
-    }
+    for (const j of e.jogadores) assert.ok(Math.abs(a.get(j.id).x - j.posicoes[fase].x * L) < EPS);
   }
 });
 

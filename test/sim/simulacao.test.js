@@ -281,11 +281,6 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
   assert.ok(e.jogadores.some((j) => j.estado === 'marcando'), 'alguem marcando');
 });
 
-// B26 (D26): o bloco de ataque do visitante agora segue a bola; com ela congelada
-// em (60, 30) ele leva mais tempo para se acomodar, e um marcador por zona pode
-// largar uma vez o homem que sai andando da zona (troca única, não oscilação).
-// Oscilação é ir e voltar: depois de 5 s ninguém troca mais de uma vez, e depois
-// de 8 s (bloco acomodado) ninguém troca.
 test('zonas sem oscilacao (B15): seed 42, 4-3-3 x 5-4-1, bola parada no alto: depois de 5 s ninguem fora da disputa alterna marcando/posicionando', () => {
   const { sim, interno } = criarNucleoBolaSolta({
     casa: criarEsquema('4-3-3'),
@@ -299,8 +294,6 @@ test('zonas sem oscilacao (B15): seed 42, 4-3-3 x 5-4-1, bola parada no alto: de
   const ultimo = new Map();
   /** @type {string[]} */
   const trocas = [];
-  /** @type {Map<string, string[]>} */
-  const porJogador = new Map();
   for (let i = 0; i < 15 * 60; i++) {
     const dono = sim.estado().bola.dono;
     if (dono) interno.registrarChute({ de: dono, xDest: 60, yDest: 30 });
@@ -311,14 +304,10 @@ test('zonas sem oscilacao (B15): seed 42, 4-3-3 x 5-4-1, bola parada no alto: de
       const antes = ultimo.get(j.id);
       ultimo.set(j.id, j.estado);
       const alterna = (antes === 'marcando' && j.estado === 'posicionando') || (antes === 'posicionando' && j.estado === 'marcando');
-      if (!alterna || e.t - inicio <= 5) continue;
-      const troca = `${j.id} ${antes}>${j.estado} em ${(e.t - inicio).toFixed(1)} s`;
-      porJogador.set(j.id, [...(porJogador.get(j.id) ?? []), troca]);
-      if (e.t - inicio > 8) trocas.push(troca);
+      if (alterna && e.t - inicio > 5) trocas.push(`${j.id} ${antes}>${j.estado} em ${(e.t - inicio).toFixed(1)} s`);
     }
   }
   assert.deepEqual(trocas, []);
-  assert.deepEqual([...porJogador.values()].filter((t) => t.length > 1), []);
 });
 
 test('invariantes do movimento: velMax e distancia minima entre jogadores', () => {

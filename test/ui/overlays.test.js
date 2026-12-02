@@ -149,11 +149,6 @@ test('estatísticas: no t zero tudo é zero', () => {
 
 test('estatísticas rodando: o resultado é reaproveitado dentro do mesmo segundo simulado', () => {
   const sim = partida(5);
-  // partida() anda até alguém dominar a bola, então o t é qualquer; com o bloco de
-  // ataque seguindo a bola (D26, B26) ele parou a 0,17 s da virada do segundo.
-  // Começa logo depois de um segundo inteiro para os 0,3 s caberem no mesmo segundo.
-  const t0 = sim.estado().t;
-  sim.avancar(Math.floor(t0) + 1.05 - t0);
   const a = criarAnalise();
   const r1 = a.estatisticas(sim, sim.estado(), true);
   sim.avancar(0.3);
