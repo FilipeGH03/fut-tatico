@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {
   DESLIZE,
   DURACAO_TRANSICAO,
+  RECUO_BOLA,
   alvosDoTime,
   atualizarMemoriaFases,
   criarMemoriaFases,
   faseDoTime,
+  jogadoresDeSaida,
   linhaDefensiva,
   tetoLinha,
   xLinha,
@@ -119,10 +121,11 @@ test('largura: muda a abertura em y; 0,5 deixa a foto como desenhada', () => {
 });
 
 // Linha esperada na defesa pela D16, em x normalizado do próprio time:
-// min(x_deslizado, max(foto.x, alturaLinha)).
+// min(x_deslizado, max(foto.x, alturaLinha)); com a D31 (a linha nunca é de saída)
+// também x <= x_bola − 2 m, sem passar do próprio gol.
 function linhaD16(fotoX, alturaLinha, k, bolaX) {
   const deslizado = fotoX + k * (bolaX - fotoX);
-  return Math.min(deslizado, Math.max(fotoX, alturaLinha));
+  return Math.max(0, Math.min(deslizado, Math.max(fotoX, alturaLinha), bolaX - RECUO_BOLA / L));
 }
 
 test('altura da linha (D16): na defesa a linha (zagueiros e laterais) so tem o deslize limitado: x = min(deslizado, max(foto.x, alturaLinha · 105 m))', () => {
@@ -172,11 +175,16 @@ test('altura da linha (D16): 4-4-2 padrao com a bola no proprio campo fica perto
   for (const lado of ['casa', 'visitante']) {
     const proprioX = (x) => (lado === 'casa' ? x : L - x);
     for (const bx of [5, 15, 25, 35, 45]) {
+      // D31: a linha desenhada, mas nunca a menos de 2 m atrás da bola.
+      const atras =
+        linha.reduce((s, id) => s + Math.max(0, Math.min(e.jogadores[id - 1].posicoes.defesa.x * L, bx - RECUO_BOLA)), 0) /
+        linha.length;
       for (const by of [10, 34, 58]) {
         const a = alvosDoTime(e, lado, 'defesa', { x: proprioX(bx), y: by });
         const m = media(a, (p) => proprioX(p.x));
-        // Desliza no máximo compactacao · DESLIZE da distância até a bola: perto da linha desenhada.
-        assert.ok(Math.abs(m - desenhada) < 6, `${lado} bola ${bx},${by}: linha em ${m}, desenhada ${desenhada}`);
+        // Desliza no máximo compactacao · DESLIZE da distância até a bola: perto da linha desenhada (atrás da bola, D31).
+        assert.ok(Math.abs(m - atras) < 6, `${lado} bola ${bx},${by}: linha em ${m}, desenhada ${desenhada}, atras da bola ${atras}`);
+        assert.ok(m <= bx - RECUO_BOLA + EPS || bx < RECUO_BOLA, `${lado} bola ${bx},${by}: linha em ${m} a frente da bola`);
       }
     }
   }
@@ -206,8 +214,11 @@ test('altura da linha (D16): nao reposiciona o bloco desenhado; sem deslize altu
     for (const alturaLinha of [1, 0.05, 0]) {
       const e = esquemaCom(formacao, { alturaLinha, compactacao: 0 });
       const a = alvosDoTime(e, 'casa', 'defesa', bola);
+      // D31: só quem não é de saída (nem goleiro) recua para 2 m atrás da bola, se a foto estiver à frente dela.
+      const saida = jogadoresDeSaida(e);
       for (const j of e.jogadores) {
         const foto = paraMetros(j.posicoes.defesa, 'casa');
+        if (j.funcao !== 'goleiro' && !saida.has(j.id)) foto.x = Math.min(foto.x, bola.x - RECUO_BOLA);
         assert.ok(Math.hypot(a.get(j.id).x - foto.x, a.get(j.id).y - foto.y) < EPS, `${formacao} a=${alturaLinha} ${j.id} saiu da foto`);
       }
     }
@@ -217,9 +228,14 @@ test('altura da linha (D16): nao reposiciona o bloco desenhado; sem deslize altu
     const a = alvosDoTime(alto, 'casa', 'defesa', bola);
     const b = alvosDoTime(baixo, 'casa', 'defesa', bola);
     const linha = linhaDefensiva(baixo);
+    // D31: N de saída depende de alturaLinha; quem é de saída só no alto pode ser recuado para trás da bola no baixo.
+    const saidaAlto = jogadoresDeSaida(alto);
+    const saidaBaixo = jogadoresDeSaida(baixo);
     for (const j of baixo.jogadores) {
       assert.ok(Math.abs(b.get(j.id).y - a.get(j.id).y) < EPS);
-      if (linha.has(j.id)) {
+      if (saidaAlto.has(j.id) !== saidaBaixo.has(j.id)) {
+        assert.ok(b.get(j.id).x <= Math.min(a.get(j.id).x, bola.x - RECUO_BOLA) + EPS, `${formacao} ${j.id} saiu da saida e nao recuou`);
+      } else if (linha.has(j.id)) {
         const teto = Math.max(j.posicoes.defesa.x, 0.05) * L;
         assert.ok(Math.abs(b.get(j.id).x - Math.min(a.get(j.id).x, teto)) < EPS, `${formacao} ${j.id}`);
       } else assert.ok(Math.abs(b.get(j.id).x - a.get(j.id).x) < EPS, `${formacao} ${j.id} fora da linha mudou`);

@@ -25,9 +25,17 @@ import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
  *    `x = min(x_deslizado, max(foto.x, xLinha))` com {@link xLinha} =
  *    `alturaLinha` (`alturaLinha · 105 m` do próprio gol). A linha desenhada
  *    nunca é puxada para trás pelo teto (alturaLinha 0 não põe a linha no gol);
- * 5. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
+ * 5. atrás da linha da bola (só na defesa, D31): o alvo de cada jogador de linha
+ *    fica entre a bola e o próprio gol, `x <= x_bola − {@link RECUO_BOLA}` m
+ *    (no referencial do time), menos os {@link jogadoresDeSaida} (até
+ *    {@link quantosDeSaida} atacantes e pontas que ficam para a saída). O teto
+ *    da linha (passo 4) continua; vale o menor dos dois. Quem pressiona e o
+ *    marcador individual (B6) têm ordem própria e não usam este alvo; o alvo da
+ *    marcação por zona e da cobertura recebe a mesma regra na simulação
+ *    ({@link alvoAtrasDaBola});
+ * 6. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
  *
- * O goleiro só usa os passos 1, 3 e 5 (a posição dele de verdade entra com B9).
+ * O goleiro só usa os passos 1, 3 e 6 (a posição dele de verdade entra com B9).
  *
  * @typedef {import('../../nucleo/esquema.js').Esquema} Esquema
  * @typedef {import('../../nucleo/esquema.js').JogadorEsquema} JogadorEsquema
@@ -50,6 +58,15 @@ export const DESLIZE = 0.4;
 /** Abertura em y com `largura` 0 e com `largura` 1 (fator sobre a foto). */
 export const LARGURA_MIN = 0.6;
 export const LARGURA_MAX = 1.4;
+
+/** D31: distância (m) mínima entre o alvo de quem defende e a bola, rumo ao próprio gol. */
+export const RECUO_BOLA = 2;
+
+/** D31: funções que podem ficar à frente da bola para a saída (na ordem de preferência). */
+export const FUNCOES_SAIDA = Object.freeze(['atacante', 'ponta']);
+
+/** D31: N máximo de jogadores de saída (com compactação 0 e alturaLinha 1). */
+export const SAIDA_MAX = 3;
 
 /** Funções que formam a linha defensiva. */
 export const FUNCOES_LINHA = Object.freeze(['zagueiro', 'lateral']);
@@ -141,6 +158,55 @@ export function linhaDefensiva(esquema) {
 }
 
 /**
+ * D31: quantos jogadores ficam à frente da bola para a saída na defesa:
+ * `N = min(round(3·s), nAtacantes)`, com `s = ((1 − compactacao) + alturaLinha) / 2`.
+ * Compactação alta e linha baixa → 0 ou 1; compactação baixa e linha alta → 2 ou 3.
+ * @param {number} compactacao `time.compactacao` (0-1)
+ * @param {number} alturaLinha `time.alturaLinha` (0-1)
+ * @param {number} nAtacantes quantos atacantes e pontas o time tem
+ * @returns {number}
+ */
+export function quantosDeSaida(compactacao, alturaLinha, nAtacantes) {
+  const s = (1 - limitar(compactacao, 0, 1) + limitar(alturaLinha, 0, 1)) / 2;
+  return Math.max(0, Math.min(Math.round(SAIDA_MAX * s), nAtacantes));
+}
+
+/**
+ * D31: quem fica à frente da bola para a saída na defesa: os
+ * {@link quantosDeSaida} mais adiantados no desenho (foto de defesa) entre
+ * atacantes e pontas, atacantes primeiro (empate: menor id).
+ * @param {Esquema} esquema
+ * @returns {Set<number>} ids
+ */
+export function jogadoresDeSaida(esquema) {
+  const candidatos = esquema.jogadores
+    .filter((j) => FUNCOES_SAIDA.includes(j.funcao))
+    .sort(
+      (a, b) =>
+        FUNCOES_SAIDA.indexOf(a.funcao) - FUNCOES_SAIDA.indexOf(b.funcao) ||
+        b.posicoes.defesa.x - a.posicoes.defesa.x ||
+        a.id - b.id,
+    );
+  const n = quantosDeSaida(esquema.time.compactacao, esquema.time.alturaLinha, candidatos.length);
+  return new Set(candidatos.slice(0, n).map((j) => j.id));
+}
+
+/**
+ * D31: o alvo (metros) levado para trás da linha da bola, se estiver à frente
+ * dela: no referencial do time, `x <= x_bola − {@link RECUO_BOLA}` (a casa
+ * defende x = 0, o visitante x = 105). Só o x muda; o resultado fica no campo.
+ * @param {Ponto} alvo m
+ * @param {Ponto} bola m
+ * @param {Lado} time
+ * @returns {Ponto}
+ */
+export function alvoAtrasDaBola(alvo, bola, time) {
+  const b = limitarAoCampoMetros(bola);
+  const x = time === 'casa' ? Math.min(alvo.x, b.x - RECUO_BOLA) : Math.max(alvo.x, b.x + RECUO_BOLA);
+  return limitarAoCampoMetros({ x, y: alvo.y });
+}
+
+/**
  * Posições-alvo de todos os jogadores do time, em metros.
  * @param {Esquema} esquema
  * @param {Lado} time
@@ -158,6 +224,8 @@ export function alvosDoTime(esquema, time, fase, bola) {
   );
 
   const linha = linhaDefensiva(esquema);
+  const deSaida = fase === 'defesa' ? jogadoresDeSaida(esquema) : new Set();
+  const atrasDaBola = b.x - RECUO_BOLA / CAMPO.comprimento;
 
   /** @type {Map<number, Ponto>} */
   const alvos = new Map();
@@ -174,6 +242,7 @@ export function alvosDoTime(esquema, time, fase, bola) {
       y = limitar(y, AREA.yMin, AREA.yMax);
     } else {
       if (fase === 'defesa' && linha.has(j.id)) x = Math.min(x, tetoLinha(foto.x, alturaLinha));
+      if (fase === 'defesa' && !deSaida.has(j.id)) x = Math.min(x, atrasDaBola);
       x = limitar(x, 0, 1);
       y = limitar(y, 0, 1);
     }

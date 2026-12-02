@@ -462,7 +462,8 @@ test('cobertura (simulacao): o coberto sai para pressionar e quem cobre ocupa a 
   sim.passo(); // a posse do visitante entra na memória das fases
   interno.registrarChute({ de: 'visitante-2', xDest: 100, yDest: 64 });
   avancarPreso(sim, interno, 4, visitantesLonge([]));
-  const vaga = alvosDoTime(casa, 'casa', 'defesa', { x: 0, y: 0 }).get(6);
+  // Compactação 0: sem deslize, o alvo é a foto; a bola presa em (100, 64) fica à frente de todos (D31 não recua ninguém).
+  const vaga = alvosDoTime(casa, 'casa', 'defesa', { x: 100, y: 64 }).get(6);
   let e = sim.estado();
   assert.ok(dist(e.jogadores.find((j) => j.id === 'casa-6'), vaga) < 0.5, 'o 6 na vaga dele');
   assert.notEqual(e.jogadores.find((j) => j.id === 'casa-7').estado, 'cobrindo');
@@ -498,7 +499,7 @@ test('cobertura (simulacao): o coberto sai para pressionar e quem cobre ocupa a 
   assert.ok(dist(e.jogadores.find((j) => j.id === 'casa-7'), vaga) < 0.5, 'o 7 ocupou a vaga do 6');
 
   // Ninguém cobre quem não pressiona: o portador vai para perto do 2 e o 7 deixa de cobrir.
-  const doDois = alvosDoTime(casa, 'casa', 'defesa', { x: 0, y: 0 }).get(2);
+  const doDois = alvosDoTime(casa, 'casa', 'defesa', onde).get(2);
   fixos.set('visitante-10', { x: doDois.x + 2, y: doDois.y });
   for (let i = 0; i < 12; i++) {
     for (const [id, p] of fixos) fixar(interno, id, p.x, p.y);

@@ -37,7 +37,14 @@ import {
   naAreaAtacada,
 } from './ia/escanteio.js';
 import { ordensDefensivas } from './ia/marcacao.js';
-import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime } from './ia/posicionamento.js';
+import {
+  alvoAtrasDaBola,
+  alvosDoTime,
+  atualizarMemoriaFases,
+  criarMemoriaFases,
+  faseDoTime,
+  jogadoresDeSaida,
+} from './ia/posicionamento.js';
 import {
   PAUSA_GOL,
   PAUSA_REPOSICAO,
@@ -57,8 +64,11 @@ import {
  * IA de posicionamento (B5, `ia/posicionamento.js`): a cada passo de IA cada
  * jogador vai para o alvo da fase do time (ataque com a posse, transição por
  * `DURACAO_TRANSICAO` s depois de perder a bola e então defesa), ajustado por
- * largura, deslize em direção à bola e teto do deslize da linha defensiva (D16). O jogo
- * com a bola entra com B8 em diante.
+ * largura, deslize em direção à bola e teto do deslize da linha defensiva (D16). Na
+ * defesa o alvo de cada jogador de linha fica atrás da linha da bola, a 2 m dela
+ * rumo ao próprio gol (D31), menos quem pressiona, o marcador individual e até N
+ * atacantes e pontas de saída (`jogadoresDeSaida`); a marcação por zona e a
+ * cobertura também. O jogo com a bola entra com B8 em diante.
  *
  * Marcação, pressão e cobertura (B6, `ia/marcacao.js`): no time que defende (o
  * adversário teve a bola por último), com um adversário dominando a bola em jogo
@@ -371,6 +381,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   let chutePendente = null;
   /** Quem teve a bola por último e quando cada time a perdeu (fase de posicionamento). */
   const memoriaFases = criarMemoriaFases();
+  /** D31: quem fica à frente da bola para a saída quando o time defende (fixo: depende só do esquema). */
+  /** @type {Record<Time, Set<number>>} */
+  const deSaida = { casa: jogadoresDeSaida(esquemas.casa), visitante: jogadoresDeSaida(esquemas.visitante) };
   /** B15: quem cada marcador tinha por zona na última decisão (histerese de ordensDefensivas), por time. */
   /** @type {Record<Time, Map<number, number>>} */
   const zonasAnteriores = { casa: new Map(), visitante: new Map() };
@@ -1157,6 +1170,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       const ordem = ordens[a.time].get(a.num);
       if (ordem) {
         a.alvo = { x: ordem.alvo.x, y: ordem.alvo.y };
+        // D31: na defesa a marcação por zona e a cobertura também ficam atrás da linha da bola (quem pressiona,
+        // o marcador individual e quem é de saída ficam isentos).
+        const individual = ordem.estado === 'marcando' && a.esquema.marcacao.tipo === 'individual';
+        if (fases[a.time] === 'defesa' && ordem.estado !== 'pressionando' && !individual && !deSaida[a.time].has(a.num)) {
+          a.alvo = alvoAtrasDaBola(a.alvo, bola, a.time);
+        }
         a.estado = ordem.estado;
         a.passagem = ordem.passagem;
         continue;

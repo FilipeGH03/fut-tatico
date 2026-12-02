@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alvosDoTime, atualizarMemoriaFases, criarMemoriaFases, faseDoTime, linhaDefensiva } from '../../src/sim/ia/posicionamento.js';
+import {
+  alvosDoTime,
+  atualizarMemoriaFases,
+  criarMemoriaFases,
+  faseDoTime,
+  jogadoresDeSaida,
+  linhaDefensiva,
+} from '../../src/sim/ia/posicionamento.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import { restringirNaSaida } from '../../src/sim/regras.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
@@ -124,20 +131,25 @@ test('teto D16: baixar alturaLinha nunca adianta ninguem; so a linha defensiva m
     const linha = linhaDefensiva(criarEsquema(formacao));
     for (const bola of [{ x: 10, y: 34 }, { x: 60, y: 5 }, { x: 100, y: 60 }]) {
       let anterior = null;
+      let saidaAnterior = null;
       for (const alt of [1, 0.7, 0.5, 0.3, 0.1, 0]) {
         const e = criarEsquema(formacao);
         e.time.alturaLinha = alt;
         const a = alvosDoTime(e, 'casa', 'defesa', bola);
-        if (anterior) {
+        // D31: baixar alturaLinha pode tirar um atacante da saída (ele recua para trás da bola, nunca avança).
+        const saida = jogadoresDeSaida(e);
+        if (anterior && saidaAnterior) {
           for (const j of e.jogadores) {
             const p = a.get(j.id);
             const q = anterior.get(j.id);
             assert.ok(p.x <= q.x + 1e-9, `${formacao} alt ${alt} id ${j.id} avancou`);
             assert.ok(Math.abs(p.y - q.y) < 1e-9);
-            if (!linha.has(j.id)) assert.ok(Math.abs(p.x - q.x) < 1e-9, `${formacao} id ${j.id} fora da linha mudou`);
+            const mesmaSaida = saida.has(j.id) === saidaAnterior.has(j.id);
+            if (!linha.has(j.id) && mesmaSaida) assert.ok(Math.abs(p.x - q.x) < 1e-9, `${formacao} id ${j.id} fora da linha mudou`);
           }
         }
         anterior = a;
+        saidaAnterior = saida;
       }
     }
   }
