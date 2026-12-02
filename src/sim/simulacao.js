@@ -31,6 +31,7 @@ import {
 import {
   alvosEscanteioAtaque,
   alvosEscanteioDefesa,
+  caminhoSemTravar,
   escolherAlvoCruzamento,
   executarCruzamentoEscanteio,
   naAreaAtacada,
@@ -112,8 +113,9 @@ import {
  * área, `entrada` na meia-lua, `fica` guardando o contra-ataque) e quem defende fica
  * em zona na própria área, menos até 2 atacantes no meio-campo. A pausa dura de
  * `PAUSA_REPOSICAO` até `PAUSA_ESCANTEIO_MAX` s: acaba quando todos chegaram (a até
- * `TOLERANCIA_ESCANTEIO` m do alvo; quem `fica` só precisa estar fora da área) ou quando o
- * posicionamento empaca (`ESPERA_SEM_PROGRESSO` s sem avançar). A
+ * `TOLERANCIA_ESCANTEIO` m do alvo; quem `fica` só precisa estar fora da área). Os caminhos
+ * são retas, então quem tem alguém na frente contorna (`caminhoSemTravar`) e quem trava
+ * (sem chegar mais perto) dá voltas cada vez maiores, até ir direto ao lugar. A
  * cobrança é um cruzamento alto para o companheiro `area` mais livre (evento `passe`).
  *
  * Regras (B4): a cada passo a simulação vigia a bola (`regras.js`). Saída pela
@@ -226,15 +228,19 @@ const ITERACOES_SAIDA = 20;
 const PASSOS_PAUSA_GOL = Math.round(PAUSA_GOL * TEMPO.fisicaHz);
 
 /** B27: duração máxima (s) da pausa do escanteio enquanto os jogadores se posicionam. */
-export const PAUSA_ESCANTEIO_MAX = 12;
+export const PAUSA_ESCANTEIO_MAX = 25;
 /** B27: distância (m) do alvo a partir da qual o jogador conta como posicionado no escanteio. */
 export const TOLERANCIA_ESCANTEIO = 0.5;
 const PASSOS_PAUSA_ESCANTEIO_MAX = Math.round(PAUSA_ESCANTEIO_MAX * TEMPO.fisicaHz);
-/** B27: a cobrança sai se a soma do que falta para todos chegarem não cai este tanto (m)... */
+/** B27: um jogador só conta como andando se chega este tanto (m) mais perto do seu alvo... */
 export const PROGRESSO_MIN_ESCANTEIO = 0.5;
-/** ...neste tempo (s): o posicionamento empacou (jogadores travados uns nos outros). */
-export const ESPERA_SEM_PROGRESSO = 1.5;
-const PASSOS_SEM_PROGRESSO = Math.round(ESPERA_SEM_PROGRESSO * TEMPO.fisicaHz);
+/** ...neste tempo (s); senão ele está travado e o desvio dele dá uma volta maior (um degrau a cada espera). */
+export const ESPERA_TRAVADO = 1;
+const PASSOS_TRAVADO = Math.round(ESPERA_TRAVADO * TEMPO.fisicaHz);
+/** B27: degraus de desvio no máximo. */
+const APERTO_MAX = 2;
+/** B27: degraus a mais, já no máximo, sem sair do lugar, até o jogador ir direto para o alvo. */
+const DEGRAUS_ENCALHADO = 2;
 
 /** @typedef {'casa' | 'visitante'} Time */
 /** @type {ReadonlyArray<Time>} */
@@ -347,9 +353,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   let pausa = null;
   /**
    * B27 (D27): escanteio da marcação até a cobrança (o primeiro toque): quem cobra, o cobrador, o
-   * alvo de cada jogador (id do atleta) e o acompanhamento do posicionamento (menor soma do que faltava
-   * e o passo em que ela caiu pela última vez); null fora do escanteio.
-   * @type {{ time: Time, cobrador: Atleta, alvos: Map<string, import('./ia/escanteio.js').AlvoEscanteio>, falta: number, progresso: number } | null}
+   * alvo de cada jogador (id do atleta) e o acompanhamento de cada um (menor distância ao alvo e o passo
+   * em que ela caiu pela última vez, para saber quem está travado); null fora do escanteio.
+   * @type {{ time: Time, cobrador: Atleta, alvos: Map<string, import('./ia/escanteio.js').AlvoEscanteio>, travado: Map<string, { melhor: number, passo: number }> } | null}
    */
   let escanteio = null;
   /** B16: true entre a saída de bola e o primeiro toque do cobrador: esse toque é um passe (nunca chute nem condução). */
@@ -544,15 +550,66 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     for (const [num, alvo] of alvosEscanteioDefesa(esquemas[defensor], defensor, canto, posicoesDe(defensor))) {
       alvos.set(`${defensor}-${num}`, alvo);
     }
-    escanteio = { time: rep.time, cobrador, alvos, falta: Infinity, progresso: passos };
+    escanteio = { time: rep.time, cobrador, alvos, travado: new Map() };
     pausa = { fim: passos + PASSOS_PAUSA_ESCANTEIO_MAX, minimo: passos + PASSOS_PAUSA_REPOSICAO, cobrador, proxima: null };
+  }
+
+  /**
+   * B27: quanto o jogador está travado a caminho do seu lugar no escanteio: a cada `ESPERA_TRAVADO` s sem chegar
+   * `PROGRESSO_MIN_ESCANTEIO` m mais perto do alvo, sobe um degrau (no máximo `APERTO_MAX`), e o desvio dele
+   * dá uma volta maior. Volta a 0 quando ele anda de novo.
+   * @param {Atleta} a
+   * @param {import('./ia/escanteio.js').AlvoEscanteio} alvo
+   * @returns {number}
+   */
+  function apertoDoEscanteio(a, alvo) {
+    if (!escanteio) return 0;
+    const d = Math.hypot(a.corpo.x - alvo.x, a.corpo.y - alvo.y);
+    let t = escanteio.travado.get(a.id);
+    if (!t || d < t.melhor - PROGRESSO_MIN_ESCANTEIO) {
+      t = { melhor: d, passo: passos };
+      escanteio.travado.set(a.id, t);
+    }
+    const degraus = Math.floor((passos - t.passo) / PASSOS_TRAVADO);
+    if (degraus >= APERTO_MAX + DEGRAUS_ENCALHADO) {
+      // Deu todas as voltas e continua sem chegar: vai para o lugar (como a reposição, que põe o cobrador na bola).
+      colocarNoAlvo(a, alvo);
+      escanteio.travado.delete(a.id);
+      return 0;
+    }
+    return Math.min(APERTO_MAX, degraus);
+  }
+
+  /**
+   * B27: põe o jogador parado no alvo do escanteio, se for um lugar que ele precisa ocupar (`area`, `entrada`,
+   * `zona`; quem `fica` ou fica para a saída só precisa estar fora da área, e já está no próprio alvo se o
+   * alcançar).
+   * @param {Atleta} a
+   * @param {import('./ia/escanteio.js').AlvoEscanteio} alvo
+   */
+  function colocarNoAlvo(a, alvo) {
+    a.corpo.x = alvo.x;
+    a.corpo.y = alvo.y;
+    a.corpo.vx = 0;
+    a.corpo.vy = 0;
+  }
+
+  /** B27: no fim do prazo da pausa, quem ainda não chegou vai para o lugar (a cobrança não sai com a área desfalcada). */
+  function colocarRetardatarios() {
+    if (!escanteio) return;
+    for (const a of atletas) {
+      const alvo = escanteio.alvos.get(a.id);
+      if (!alvo) continue;
+      const fora = Math.hypot(a.corpo.x - alvo.x, a.corpo.y - alvo.y) > TOLERANCIA_ESCANTEIO;
+      const guarda = alvo.papel === 'fica' || alvo.papel === 'saida';
+      if (guarda ? naAreaAtacada(escanteio.time, a.corpo) : fora) colocarNoAlvo(a, alvo);
+    }
   }
 
   /**
    * B27: o escanteio pode ser cobrado? Sim quando todos estão posicionados (cada um a até
    * `TOLERANCIA_ESCANTEIO` m do alvo; quem `fica`, e quem fica para a saída, só precisa estar fora da
-   * grande área atacada) ou quando o posicionamento empacou: a soma do que falta não cai
-   * `PROGRESSO_MIN_ESCANTEIO` m em `ESPERA_SEM_PROGRESSO` s (jogadores que se travam no meio da área).
+   * grande área atacada). O travamento é tratado por jogador (`apertoDoEscanteio`), não pela soma de todos.
    */
   function escanteioPronto() {
     if (!escanteio) return true;
@@ -567,12 +624,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       }
       falta += Math.max(0, Math.hypot(a.corpo.x - alvo.x, a.corpo.y - alvo.y) - TOLERANCIA_ESCANTEIO);
     }
-    if (falta === 0) return true;
-    if (falta < e.falta - PROGRESSO_MIN_ESCANTEIO) {
-      e.falta = falta;
-      e.progresso = passos;
-    }
-    return passos - e.progresso >= PASSOS_SEM_PROGRESSO;
+    return falta === 0;
   }
 
   /**
@@ -1084,7 +1136,15 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       const doEscanteio = escanteio ? escanteio.alvos.get(a.id) : undefined;
       if (doEscanteio) {
         // B27 (D27): até a cobrança do escanteio cada um vai ao seu lugar (zona na área, área, meia-lua, contra-ataque).
-        a.alvo = { x: doEscanteio.x, y: doEscanteio.y };
+        // Os caminhos são retas: quem tem alguém na frente contorna pela direita (caminhoSemTravar), sem frear no desvio.
+        const caminho = caminhoSemTravar(
+          { x: a.corpo.x, y: a.corpo.y },
+          doEscanteio,
+          atletas.filter((o) => o !== a).map((o) => ({ x: o.corpo.x, y: o.corpo.y })),
+          apertoDoEscanteio(a, doEscanteio),
+        );
+        a.alvo = { x: caminho.x, y: caminho.y };
+        a.passagem = caminho.desvio;
         a.estado = doEscanteio.papel === 'zona' ? 'marcando' : 'posicionando';
         continue;
       }
@@ -1174,6 +1234,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     passos += 1;
     if (terminou()) fase = 'fim';
     else if (pausa) {
+      if (escanteio && passos >= pausa.fim) colocarRetardatarios();
       if (passos >= pausa.fim || (pausa.minimo !== undefined && passos >= pausa.minimo && escanteioPronto())) encerrarPausa();
     } else verificarSaida();
     if (!pausa && fase === 'jogo') {

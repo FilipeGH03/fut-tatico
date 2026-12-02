@@ -234,6 +234,73 @@ export function alvosEscanteioDefesa(esquema, time, canto, posicoes) {
   return alvos;
 }
 
+/** Folga lateral (m) de quem passa por outro: a distância mínima entre corpos mais uma margem. */
+export const FOLGA_DESVIO = 1.6;
+/** Até que distância (m) à frente do caminho um corpo parado no meio conta como obstáculo. */
+export const ALCANCE_DESVIO_ESCANTEIO = 5;
+
+/**
+ * Ponto intermediário para ir de `eu` a `alvo` sem bater de frente em ninguém (D27: os caminhos são retas e
+ * dois jogadores que se encontram de frente travam um no outro). O obstáculo mais próximo a até
+ * {@link ALCANCE_DESVIO_ESCANTEIO} m à frente e a menos de {@link FOLGA_DESVIO} m do caminho é contornado
+ * pela direita de quem anda (dois que se cruzam de frente passam um pela direita do outro, nunca
+ * pelo mesmo lado), ou pela esquerda quando a direita já está ocupada por outro corpo. Corpo a menos de 1,5 m do próprio alvo não conta (ninguém dá a volta no lugar de chegada).
+ * Sem obstáculo (ou já no alvo), devolve o próprio alvo e `desvio: false`.
+ * @param {Ponto} eu
+ * @param {Ponto} alvo
+ * @param {ReadonlyArray<Ponto>} outros corpos dos demais jogadores (sem `eu`)
+ * @param {number} [aperto] 0, 1, 2... quanto o jogador já ficou travado: cada degrau aumenta a folga e o alcance do desvio
+ * @returns {{ x: number, y: number, desvio: boolean }}
+ */
+export function caminhoSemTravar(eu, alvo, outros, aperto = 0) {
+  const folga = FOLGA_DESVIO + 0.8 * aperto;
+  const alcance = ALCANCE_DESVIO_ESCANTEIO + 3 * aperto;
+  const dx = alvo.x - eu.x;
+  const dy = alvo.y - eu.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-6) return { x: alvo.x, y: alvo.y, desvio: false };
+  const ux = dx / dist;
+  const uy = dy / dist;
+  // Direita de quem anda, com o eixo y para cima: (uy, -ux).
+  const rx = uy;
+  const ry = -ux;
+  /** @type {Ponto | null} */
+  let obstaculo = null;
+  let proximo = Infinity;
+  for (const o of outros) {
+    const ox = o.x - eu.x;
+    const oy = o.y - eu.y;
+    const t = ox * ux + oy * uy;
+    if (t <= 0 || t >= dist || t > alcance) continue;
+    if (Math.abs(ox * rx + oy * ry) >= folga) continue;
+    if (Math.hypot(o.x - alvo.x, o.y - alvo.y) < 1.5) continue;
+    if (t < proximo) {
+      proximo = t;
+      obstaculo = o;
+    }
+  }
+  if (!obstaculo) return { x: alvo.x, y: alvo.y, desvio: false };
+  // Passa a `folga` m ao lado do obstáculo (direita) e um pouco adiante dele; se outro corpo já ocupa esse
+  // lado (a volta daria em cima dele), tenta a esquerda e fica com o lado de mais espaço.
+  const lado = folga + 0.4;
+  const adiante = Math.min(2, Math.max(0, dist - proximo));
+  const ponto = (/** @type {number} */ sinal) => ({
+    x: obstaculo.x + sinal * rx * lado + ux * adiante,
+    y: obstaculo.y + sinal * ry * lado + uy * adiante,
+  });
+  const espaco = (/** @type {Ponto} */ p) => {
+    let m = Infinity;
+    for (const o of outros) if (o !== obstaculo) m = Math.min(m, Math.hypot(o.x - p.x, o.y - p.y));
+    return m;
+  };
+  let escolhido = ponto(1);
+  if (espaco(escolhido) < 1.5) {
+    const esquerda = ponto(-1);
+    if (espaco(esquerda) > espaco(escolhido)) escolhido = esquerda;
+  }
+  return { x: escolhido.x, y: escolhido.y, desvio: true };
+}
+
 /**
  * Para quem o cobrador cruza: o companheiro `area` mais livre (maior distância
  * ao adversário mais próximo; empate: a ordem dos candidatos); sem nenhum `area`,

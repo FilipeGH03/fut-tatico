@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CAMPO } from '../../src/nucleo/campo.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
 import { criarEsquema, funcaoEscanteio } from '../../src/nucleo/esquema.js';
-import { posse433, retranca541 } from '../../src/nucleo/esquemas-prontos.js';
+import { posse433, pressaoAlta442, retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { criarBola, passoBola } from '../../src/sim/bola.js';
 import {
   ANGULO_CRUZAMENTO,
@@ -11,6 +11,7 @@ import {
   PONTOS_AREA,
   alvosEscanteioAtaque,
   alvosEscanteioDefesa,
+  caminhoSemTravar,
   escolherAlvoCruzamento,
   executarCruzamentoEscanteio,
   naAreaAtacada,
@@ -79,7 +80,7 @@ function ateCobranca({ casa, visitante, seed, cenario, cobra, y }) {
   /** @type {any} */
   let cruzamento = null;
   let estado = sim.estado();
-  for (let i = 0; i < 60 * 14 && !cruzamento; i++) {
+  for (let i = 0; i < 60 * 30 && !cruzamento; i++) {
     estado = sim.estado();
     sim.passo();
     cruzamento = sim.eventos().slice(n0).find((e) => e.tipo === 'passe') ?? null;
@@ -293,4 +294,96 @@ test('escanteio: mesma seed, mesma cobrança (determinismo)', () => {
   assert.deepEqual(a.cruzamento, b.cruzamento);
   assert.deepEqual(a.bola, b.bola);
   assert.deepEqual(a.estado, b.estado);
+});
+
+// --- Posicionamento de verdade (D27): ninguém fica travado no meio do campo ---
+
+/** `ateCobranca` no ataque posicional ou, se a bola não sair por lá (alguém a domina antes), na partida. */
+function cobrancaEm(opcoes) {
+  try {
+    return ateCobranca({ ...opcoes, cenario: 'ataque_posicional' });
+  } catch {
+    return ateCobranca({ ...opcoes, cenario: 'partida' });
+  }
+}
+
+const ESQUEMAS = {
+  'Retranca 5-4-1': retranca541,
+  'Posse 4-3-3': posse433,
+  'Pressão alta 4-4-2': pressaoAlta442,
+  '4-4-2': () => criarEsquema('4-4-2'),
+  '4-3-3': () => criarEsquema('4-3-3'),
+  '3-5-2': () => criarEsquema('3-5-2'),
+  '4-2-3-1': () => criarEsquema('4-2-3-1'),
+  '5-4-1': () => criarEsquema('5-4-1'),
+};
+
+/** Erros de posicionamento no instante do cruzamento: quem não está onde a marca (ou a zona) manda. */
+function errosDePosicao(esquemas, cobra, estado, cruzamento) {
+  const erros = [];
+  let saida = 0;
+  for (const j of estado.jogadores) {
+    if (j.funcao === 'goleiro' || j.id === cruzamento.de) continue;
+    if (j.time === cobra) {
+      const papel = funcaoEscanteio(esquemaDe(esquemas, j));
+      if (papel === 'area' && !naAreaAtacada(cobra, j)) erros.push(`${j.id} (area) fora da grande área em (${j.x.toFixed(1)}; ${j.y.toFixed(1)})`);
+      if (papel === 'entrada' && !naMeiaLua(cobra, j)) erros.push(`${j.id} (entrada) fora da meia-lua em (${j.x.toFixed(1)}; ${j.y.toFixed(1)})`);
+      if (papel === 'fica' && naAreaAtacada(cobra, j)) erros.push(`${j.id} (fica) dentro da área`);
+    } else if (!naAreaAtacada(cobra, j)) {
+      if (j.funcao === 'atacante') saida += 1;
+      else erros.push(`${j.id} (defensor) fora da própria área em (${j.x.toFixed(1)}; ${j.y.toFixed(1)})`);
+    }
+  }
+  if (saida > ATACANTES_SAIDA) erros.push(`${saida} atacantes fora da área`);
+  return erros;
+}
+
+test('escanteio: nos três esquemas prontos e nas cinco formações, nos dois papéis, todos no lugar na cobrança', () => {
+  let i = 0;
+  for (const [nome, fazer] of Object.entries(ESQUEMAS)) {
+    // Como quem cobra (contra a Retranca) e como quem defende (contra a Posse); os dois cantos, os dois times.
+    for (const papel of ['cobra', 'defende']) {
+      const outro = papel === 'cobra' ? retranca541 : posse433;
+      for (const y of [2, W - 2]) {
+        const time = i++ % 2 === 0 ? 'casa' : 'visitante';
+        const cobra = papel === 'cobra' ? time : time === 'casa' ? 'visitante' : 'casa';
+        const esquemas = { [time]: fazer(), [time === 'casa' ? 'visitante' : 'casa']: outro() };
+        const { estado, cruzamento } = cobrancaEm({ ...esquemas, seed: 1 + (i % 3), cobra, y });
+        const erros = errosDePosicao(esquemas, cobra, estado, cruzamento);
+        assert.deepEqual(erros, [], `${nome} (${papel}, ${time}, y ${y})`);
+      }
+    }
+  }
+});
+
+test('escanteio: o par de casos que travava (Retranca cobrando; 4-2-3-1 contra 4-3-3 na posse) agora chega ao lugar', () => {
+  const casos = [
+    { casa: retranca541(), visitante: posse433(), cobra: 'visitante', y: 2 },
+    { casa: retranca541(), visitante: retranca541(), cobra: 'casa', y: 2 },
+    { casa: criarEsquema('4-2-3-1'), visitante: criarEsquema('4-3-3'), cobra: 'visitante', y: 2 },
+    { casa: criarEsquema('4-3-3'), visitante: criarEsquema('4-2-3-1'), cobra: 'casa', y: 2 },
+  ];
+  for (const c of casos) {
+    const { estado, cruzamento } = cobrancaEm({ ...c, seed: 1 });
+    assert.deepEqual(errosDePosicao(c, c.cobra, estado, cruzamento), []);
+  }
+});
+
+test('caminhoSemTravar: sem ninguém no caminho vai direto; de frente, contorna pela direita de quem anda', () => {
+  const alvo = { x: 0, y: 34 };
+  const direto = caminhoSemTravar({ x: 30, y: 34 }, alvo, [{ x: 30, y: 50 }, { x: 10, y: 34 }, { x: 60, y: 34 }]);
+  assert.deepEqual(direto, { x: alvo.x, y: alvo.y, desvio: false });
+  // Quem vai para -x (y para cima): a direita é +y. Quem vai para +x contorna por -y: nunca pelo mesmo lado.
+  const para0 = caminhoSemTravar({ x: 30, y: 34 }, { x: 0, y: 34 }, [{ x: 27, y: 34 }]);
+  const para100 = caminhoSemTravar({ x: 24, y: 34 }, { x: 60, y: 34 }, [{ x: 27, y: 34 }]);
+  assert.equal(para0.desvio, true);
+  assert.ok(para0.y > 34 + 1.5, `${para0.y}`);
+  assert.ok(para100.y < 34 - 1.5, `${para100.y}`);
+  // Corpo em cima do próprio alvo não é contornado; atrás do alvo ou fora de alcance também não.
+  assert.equal(caminhoSemTravar({ x: 30, y: 34 }, { x: 20, y: 34 }, [{ x: 20.5, y: 34 }]).desvio, false);
+  assert.equal(caminhoSemTravar({ x: 30, y: 34 }, { x: 20, y: 34 }, [{ x: 10, y: 34 }]).desvio, false);
+  assert.equal(caminhoSemTravar({ x: 90, y: 34 }, { x: 0, y: 34 }, [{ x: 50, y: 34 }]).desvio, false);
+  // Direita ocupada por outro corpo: usa a esquerda.
+  const livre = caminhoSemTravar({ x: 30, y: 34 }, { x: 0, y: 34 }, [{ x: 27, y: 34 }, { x: 25, y: 36 }]);
+  assert.ok(livre.y < 34, `${livre.y}`);
 });
