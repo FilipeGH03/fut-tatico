@@ -22,7 +22,11 @@ test('a página tem os controles do time, dos esquemas e da persistência, todos
     // `hidden` da mensagem é proposital (começa vazia); desabilitado não pode.
     assert.ok(!/\sdisabled(\s|>|=)/.test(t), `#${id} deve estar habilitado`);
   }
-  assert.match(html, /id="cenario-escolha"[^>]*disabled/, 'cenário continua para a próxima tarefa');
+  // C9: o seletor de cenário, duração e seed está ligado (travado só com a simulação existindo, por código).
+  for (const id of ['cenario-escolha', 'duracao-escolha', 'seed-escolha', 'seed-sortear']) {
+    assert.ok(tag(id), `#${id} no HTML`);
+    assert.ok(!/\sdisabled(\s|>|=)/.test(/** @type {string} */ (tag(id))), `#${id} deve começar habilitado`);
+  }
 });
 
 test('o resultado das ações aparece numa região anunciada por leitor de tela', () => {

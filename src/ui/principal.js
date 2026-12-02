@@ -16,6 +16,14 @@ import {
   rotuloFase,
   rotuloReplay,
 } from './controle-sim.js';
+import {
+  CENARIO_PADRAO,
+  SEED_MAX,
+  duracaoEditavel,
+  duracaoPadraoDoCenario,
+  montarConfig,
+  opcoesCenarios,
+} from './cenario-partida.js';
 import { criarSimulacao } from '../sim/simulacao.js';
 import { criarPainel } from './painel-jogador.js';
 import { criarPainelTime } from './painel-time.js';
@@ -279,13 +287,14 @@ export function iniciar() {
    * Simulação (play, pausa, velocidade, reiniciar): a partida usa o esquema do time contra o
    * adversário escolhido, sempre com a mesma seed, então reiniciar repete a jogada.
    */
+  /** Cenário, seed e duração em vigor (C9); só mudam com a simulação descartada (prancheta). */
+  let configPartida = { cenario: CENARIO_PADRAO, seed: SEED_PADRAO, duracao: /** @type {number} */ (duracaoPadraoDoCenario(CENARIO_PADRAO)) };
   const controle = criarControleSim({
     criar: () =>
       criarSimulacao({
         casa: editor.esquema,
         visitante: /** @type {Esquema} */ (adversarioAtual),
-        cenario: 'partida',
-        seed: SEED_PADRAO,
+        ...configPartida,
       }),
   });
 
@@ -563,8 +572,54 @@ export function iniciar() {
   const painelEstatisticas = criarPainelEstatisticas(porId('estatisticas-corpo'));
   const botoesOverlay = OVERLAYS.map((o) => ({ ...o, el: /** @type {HTMLButtonElement} */ (porId(o.botao)) }));
 
+  // Seletor de cenário, duração e seed (C9): vale para a próxima simulação; travado enquanto ela existe.
+  const selCenario = /** @type {HTMLSelectElement} */ (porId('cenario-escolha'));
+  const campoDuracao = /** @type {HTMLInputElement} */ (porId('duracao-escolha'));
+  const campoSeed = /** @type {HTMLInputElement} */ (porId('seed-escolha'));
+  const botaoSortear = /** @type {HTMLButtonElement} */ (porId('seed-sortear'));
+  const erroCenario = porId('cenario-erro');
+  selCenario.replaceChildren(
+    ...opcoesCenarios().map((op) => {
+      const o = document.createElement('option');
+      o.value = op.valor;
+      o.textContent = op.rotulo;
+      return o;
+    }),
+  );
+  selCenario.value = configPartida.cenario;
+
+  /** Lê os campos; com erro, mostra a mensagem e mantém a configuração anterior. */
+  function lerConfig() {
+    const r = montarConfig({ cenario: selCenario.value, seed: campoSeed.value, duracao: campoDuracao.value });
+    erroCenario.hidden = r.ok;
+    erroCenario.textContent = r.ok ? '' : r.erros.join(' ');
+    if (r.ok) configPartida = r.config;
+    return r.ok;
+  }
+  /** Ao trocar de cenário a duração volta à padrão dele (a partida corrida mantém a digitada). */
+  selCenario.addEventListener('change', () => {
+    if (!duracaoEditavel(selCenario.value)) {
+      campoDuracao.value = String(duracaoPadraoDoCenario(selCenario.value) ?? '');
+    } else if (!/^\d+$/.test(campoDuracao.value.trim())) {
+      campoDuracao.value = String(duracaoPadraoDoCenario(selCenario.value) ?? '');
+    }
+    lerConfig();
+    atualizarSimulacao();
+  });
+  campoSeed.addEventListener('input', lerConfig);
+  campoDuracao.addEventListener('input', lerConfig);
+  botaoSortear.addEventListener('click', () => {
+    campoSeed.value = String(crypto.getRandomValues(new Uint32Array(1))[0] % (SEED_MAX + 1));
+    lerConfig();
+  });
+
   function atualizarSimulacao() {
     const rodando = controle.rodando();
+    const livre = controle.sim() === null;
+    selCenario.disabled = !livre;
+    campoSeed.disabled = !livre;
+    botaoSortear.disabled = !livre;
+    campoDuracao.disabled = !livre || !duracaoEditavel(selCenario.value);
     botaoPlay.disabled = rodando;
     botaoPausa.disabled = !rodando;
     botaoParar.disabled = controle.sim() === null;
@@ -677,7 +732,10 @@ export function iniciar() {
     redesenhar();
     agendar();
   };
-  botaoPlay.addEventListener('click', () => comSimulacao(() => controle.play()));
+  botaoPlay.addEventListener('click', () => {
+    if (controle.sim() === null && !lerConfig()) return;
+    comSimulacao(() => controle.play());
+  });
   botaoPausa.addEventListener('click', () => comSimulacao(() => controle.pausa()));
   botaoReiniciar.addEventListener('click', () => comSimulacao(() => controle.reiniciar()));
   botaoParar.addEventListener('click', () => comSimulacao(() => controle.parar()));
