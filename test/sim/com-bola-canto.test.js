@@ -116,7 +116,8 @@ function maiorTempoParado(historico) {
   let dono = null;
   for (const e of historico) {
     const j = e.bola.dono ? e.jogadores.find((x) => x.id === e.bola.dono) : null;
-    const parado = j !== null && Math.hypot(j.vx, j.vy) < VELOCIDADE_PARADO;
+    // B27: só com a bola em jogo; a pausa de reposição (o escanteio espera o posicionamento, até 12 s) não conta.
+    const parado = e.fase === 'jogo' && j !== null && Math.hypot(j.vx, j.vy) < VELOCIDADE_PARADO;
     if (parado && e.bola.dono === dono && ini !== null) maior = Math.max(maior, e.t - ini);
     else ini = parado ? e.t : null;
     dono = e.bola.dono;

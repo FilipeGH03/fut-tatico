@@ -33,6 +33,10 @@ Um arquivo só: `node --test test/nucleo/aleatorio.test.js`.
 
 A partida começa em fase `saida`: bola parada no centro, com o jogador de linha da casa mais perto do centro como cobrador, durante 1 s. O primeiro toque é sempre um passe (mesmo sem nenhum passe pontuado, ele passa ao companheiro mais próximo atrás da bola). Depois de um gol vale o mesmo, e cobra o time que sofreu o gol. Até o primeiro toque (pausa do gol, pausa da saída e o instante do passe), todos ficam no próprio campo e os adversários de quem cobra ficam fora do círculo central (9,15 m da bola): o alvo de cada jogador é recolocado (`restringirNaSaida`, `src/sim/regras.js`) e o corpo também, se algo o tirou do lugar.
 
+## Escanteio
+
+Da marcação até a cobrança, cada jogador do time que cobra vai para o lugar da sua marca `escanteio` (D27; sem o campo, o padrão pela função): `area` se espalha na grande área (primeiro pau, segundo pau, marca do pênalti, pequena área e outros pontos, a 4 m ou mais uns dos outros), `entrada` na meia-lua e `fica` guarda o contra-ataque, fora da área. O time que defende marca por zona na própria grande área com todos os jogadores de linha, menos até 2 atacantes que ficam perto do meio-campo. Os lugares de cada grupo são casados com os jogadores pela ordem em y, para ninguém cruzar o caminho do outro (`src/sim/ia/escanteio.js`). A bola espera parada de 1 s até 12 s: sai quando todos chegaram ou quando o posicionamento empaca (1,5 s sem avançar). A cobrança é um cruzamento alto (25°) para o lugar do companheiro `area` mais livre (sem nenhum, o `entrada` mais livre), com a queda pretendida entre 7 m e 13 m da linha de fundo; vira um evento `passe`.
+
 ## Regras
 
 - `src/nucleo`, `src/sim` e `src/analise` não usam DOM nem `localStorage`.
