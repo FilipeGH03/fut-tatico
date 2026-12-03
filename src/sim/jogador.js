@@ -284,11 +284,13 @@ export function resolverColisoes(jogadores, iteracoes = 8) {
  * @param {ReadonlyArray<{x:number, y:number}|null>} alvos mesmo índice de `jogadores`
  * @param {number} [dt]
  * @param {ReadonlyArray<boolean>} [passagem] mesmo índice: `true` = alvo de passagem, sem frenagem (D12)
+ * @param {() => void} [antesDaSeparacao] chamado depois de mover todos e antes da separação de colisão (B22: contém o goleiro com a bola)
  */
-export function passoJogadores(jogadores, alvos, dt = DT, passagem = []) {
+export function passoJogadores(jogadores, alvos, dt = DT, passagem = [], antesDaSeparacao = undefined) {
   for (let i = 0; i < jogadores.length; i++) {
     passoJogador(jogadores[i], alvos[i] ?? null, { vizinhos: jogadores, dt, passagem: passagem[i] === true });
   }
+  if (antesDaSeparacao) antesDaSeparacao();
   resolverColisoes(jogadores);
   // D15: a separação de colisão também não empurra ninguém para além da margem.
   for (const j of jogadores) manterNoCampo(j);

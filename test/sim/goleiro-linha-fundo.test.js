@@ -72,3 +72,21 @@ test('seed 5 (4-3-3 x 4-4-2): o goleiro visitante segura o chute em t=235 s e a 
   assert.deepEqual(semAutor, []);
   assert.ok(!sim.eventos().some((e) => e.tipo === 'gol' && e.t > 235 && e.t < 236));
 });
+
+test('B22: adversario colado atras do goleiro na linha de fundo fica a >= 0,8 m dele e a bola nao sai', () => {
+  const { sim, interno } = nucleo();
+  goleiroComBola(interno, 'casa-1', { x: 0.5, y: 34, vx: -3, vy: 0 });
+  const adv = interno.corpo('visitante-9');
+  adv.x = 0.9;
+  adv.y = 34;
+  adv.vx = 0;
+  adv.vy = 0;
+  const g = interno.corpo('casa-1');
+  for (let i = 0; i < 30; i++) {
+    sim.passo();
+    const e = sim.estado();
+    if (e.bola.dono !== 'casa-1') break;
+    assert.ok(Math.hypot(g.x - adv.x, g.y - adv.y) >= 0.8 - 1e-3, `colado: ${Math.hypot(g.x - adv.x, g.y - adv.y)}`);
+    assert.ok(e.bola.x >= 0, `bola cruzou a linha de fundo: x=${e.bola.x}`);
+  }
+});

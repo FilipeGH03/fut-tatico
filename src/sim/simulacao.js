@@ -1235,11 +1235,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
 
   function passo() {
     if (terminou()) return;
-    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem));
-    forcarPosicaoDaSaida();
     const portador = dono !== null && !pausa ? atleta(dono) : null;
-    // B18: o goleiro com a bola na mão não leva a bola além das linhas (nem para o próprio gol).
-    if (portador && portador.funcao === 'goleiro') conterComBola(portador.corpo);
+    // B18/B22: o goleiro com a bola na mão não leva a bola além das linhas (nem para o próprio gol); é contido
+    // antes da separação de colisão (D11), para que o adversário colado nele não o empurre de volta para fora.
+    const conterGoleiro = portador && portador.funcao === 'goleiro' ? () => conterComBola(portador.corpo) : undefined;
+    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem), conterGoleiro);
+    forcarPosicaoDaSaida();
     if (pausa) {
       // Reposição ou gol: a bola espera parada no ponto.
     } else if (portador) {

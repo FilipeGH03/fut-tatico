@@ -82,28 +82,19 @@ export const MARGEM_COM_BOLA = 0.5;
  * @returns {boolean} true se o corpo foi movido
  */
 export function conterComBola(corpo) {
-  const xMax = CAMPO.comprimento - MARGEM_COM_BOLA;
-  const yMax = CAMPO.largura - MARGEM_COM_BOLA;
-  let moveu = false;
-  if (corpo.x < MARGEM_COM_BOLA) {
-    corpo.x = MARGEM_COM_BOLA;
-    corpo.vx = Math.max(corpo.vx, 0);
-    moveu = true;
-  } else if (corpo.x > xMax) {
-    corpo.x = xMax;
-    corpo.vx = Math.min(corpo.vx, 0);
-    moveu = true;
+  const x = limitar(corpo.x, MARGEM_COM_BOLA, CAMPO.comprimento - MARGEM_COM_BOLA);
+  const y = limitar(corpo.y, MARGEM_COM_BOLA, CAMPO.largura - MARGEM_COM_BOLA);
+  const movex = x !== corpo.x;
+  const movey = y !== corpo.y;
+  if (movex) {
+    corpo.vx = x > corpo.x ? Math.max(corpo.vx, 0) : Math.min(corpo.vx, 0);
+    corpo.x = x;
   }
-  if (corpo.y < MARGEM_COM_BOLA) {
-    corpo.y = MARGEM_COM_BOLA;
-    corpo.vy = Math.max(corpo.vy, 0);
-    moveu = true;
-  } else if (corpo.y > yMax) {
-    corpo.y = yMax;
-    corpo.vy = Math.min(corpo.vy, 0);
-    moveu = true;
+  if (movey) {
+    corpo.vy = y > corpo.y ? Math.max(corpo.vy, 0) : Math.min(corpo.vy, 0);
+    corpo.y = y;
   }
-  return moveu;
+  return movex || movey;
 }
 
 /**
