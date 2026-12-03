@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import {
   DESLIZE,
   DURACAO_TRANSICAO,
+  PISO_RECUO,
   RECUO_BOLA,
   SAIDA_MAX,
   alvoAtrasDaBola,
   alvosDoTime,
   fatorLargura,
   jogadoresDeSaida,
+  limiteAtrasDaBola,
   linhaDefensiva,
   quantosDeSaida,
   tetoLinha,
@@ -102,15 +104,29 @@ test('jogadoresDeSaida: os mais adiantados na foto de defesa entre atacantes e p
 
 // ---------------------------------------------------------------- alvos
 
+test('limiteAtrasDaBola (D32): 2 m atras da bola, nunca a menos de 5,5 m da propria linha de fundo', () => {
+  assert.equal(PISO_RECUO, 5.5);
+  assert.equal(limiteAtrasDaBola(40), 38);
+  assert.equal(limiteAtrasDaBola(7.5), 5.5);
+  assert.equal(limiteAtrasDaBola(7), 5.5);
+  assert.equal(limiteAtrasDaBola(0), 5.5);
+  assert.equal(limiteAtrasDaBola(-3), 5.5);
+});
+
 test('alvoAtrasDaBola: so recua em x para 2 m atras da bola (rumo ao proprio gol), sem sair do campo', () => {
   assert.deepEqual(alvoAtrasDaBola({ x: 50, y: 20 }, { x: 40, y: 34 }, 'casa'), { x: 38, y: 20 });
   assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: 40, y: 34 }, 'casa'), { x: 30, y: 20 });
   assert.deepEqual(alvoAtrasDaBola({ x: 50, y: 20 }, { x: 60, y: 34 }, 'visitante'), { x: 62, y: 20 });
   assert.deepEqual(alvoAtrasDaBola({ x: 80, y: 20 }, { x: 60, y: 34 }, 'visitante'), { x: 80, y: 20 });
-  // Bola colada no próprio gol (ou fora do campo): o alvo para na linha de fundo.
-  assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: 1, y: 34 }, 'casa'), { x: 0, y: 20 });
-  assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: -3, y: 34 }, 'casa'), { x: 0, y: 20 });
-  assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: 104, y: 34 }, 'visitante'), { x: L, y: 20 });
+  // D32: bola perto do próprio gol (ou fora do campo): o recuo para na linha da pequena área (5,5 m).
+  assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: 1, y: 34 }, 'casa'), { x: 5.5, y: 20 });
+  assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: -3, y: 34 }, 'casa'), { x: 5.5, y: 20 });
+  assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: 6, y: 34 }, 'casa'), { x: 5.5, y: 20 });
+  assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: 104, y: 34 }, 'visitante'), { x: L - 5.5, y: 20 });
+  assert.deepEqual(alvoAtrasDaBola({ x: 30, y: 20 }, { x: 110, y: 34 }, 'visitante'), { x: L - 5.5, y: 20 });
+  // Um alvo que já estava mais perto do próprio gol que 5,5 m não muda (o piso só limita o recuo).
+  assert.deepEqual(alvoAtrasDaBola({ x: 3, y: 20 }, { x: 1, y: 34 }, 'casa'), { x: 3, y: 20 });
+  assert.deepEqual(alvoAtrasDaBola({ x: L - 2, y: 20 }, { x: 104, y: 34 }, 'visitante'), { x: L - 2, y: 20 });
 });
 
 /** Alvo esperado (normalizado) sem a D31: foto, largura, deslize e teto da linha (D16). */
@@ -130,6 +146,7 @@ test('alvosDoTime (defesa): todo jogador de linha fora da saida fica a 2 m atras
   let recuados = 0;
   let saidaAFrente = 0;
   let transicaoAFrente = 0;
+  let noPiso = 0;
   for (let n = 0; n < 300; n++) {
     const e = criarEsquema(FORMACOES[n % FORMACOES.length]);
     Object.assign(e.time, {
@@ -152,16 +169,30 @@ test('alvosDoTime (defesa): todo jogador de linha fora da saida fica a 2 m atras
         const msg = `${e.formacao} ${time} ${j.id} bola ${bola.x.toFixed(1)}`;
         // y nunca muda; x é o mínimo entre o de sempre e 2 m atrás da bola.
         assert.ok(Math.abs(deMetros(p, time).y - ref.y) < 1e-9, msg);
-        const esperado = saida.has(j.id) ? ref.x * L : Math.max(0, Math.min(ref.x * L, b.x * L - RECUO_BOLA));
+        const limite = Math.max(b.x * L - RECUO_BOLA, PISO_RECUO);
+        const esperado = saida.has(j.id) ? ref.x * L : Math.min(ref.x * L, limite);
         assert.ok(Math.abs(doGol(p.x, time) - esperado) < 1e-9, `${msg}: ${doGol(p.x, time)} != ${esperado}`);
         if (!saida.has(j.id)) {
-          assert.ok(doGol(p.x, time) <= Math.max(0, b.x * L - RECUO_BOLA) + EPS, `${msg} a frente da bola`);
-          if (ref.x * L > b.x * L - RECUO_BOLA) recuados++;
+          assert.ok(doGol(p.x, time) <= limite + EPS, `${msg} a frente da bola`);
+          // D32: o recuo nunca leva o alvo para menos de 5,5 m da linha de fundo.
+          if (ref.x * L > limite) {
+            recuados++;
+            assert.ok(doGol(p.x, time) >= PISO_RECUO - EPS, `${msg} recuou alem da pequena area`);
+            if (b.x * L - RECUO_BOLA < PISO_RECUO) noPiso++;
+          }
         } else if (doGol(p.x, time) > b.x * L - RECUO_BOLA) saidaAFrente++;
         // D16: a linha nunca passa do teto.
         if (linha.has(j.id)) {
           assert.ok(doGol(p.x, time) <= tetoLinha(j.posicoes.defesa.x, e.time.alturaLinha) * L + EPS, `${msg} passou do teto`);
         }
+      }
+      // D32: com a bola parada (bolaRolando false) a defesa também não muda.
+      const parada = alvosDoTime(e, time, 'defesa', bola, false);
+      for (const j of e.jogadores) {
+        if (j.funcao === 'goleiro') continue;
+        const ref = semD31(e, j, 'defesa', b);
+        const p = deMetros(parada.get(j.id), time);
+        assert.ok(Math.hypot(p.x - ref.x, p.y - ref.y) < 1e-9, `bola parada ${e.formacao} ${time} ${j.id}`);
       }
       // Transição e ataque: nada muda (D31 vale só na defesa).
       for (const fase of ['transicao', 'ataque']) {
@@ -177,7 +208,7 @@ test('alvosDoTime (defesa): todo jogador de linha fora da saida fica a 2 m atras
     }
   }
   // Os três casos aparecem de fato: recuo, saída à frente da bola e transição à frente da bola.
-  assert.ok(recuados > 200 && saidaAFrente > 50 && transicaoAFrente > 200, `${recuados} ${saidaAFrente} ${transicaoAFrente}`);
+  assert.ok(recuados > 200 && saidaAFrente > 50 && transicaoAFrente > 200 && noPiso > 0, `${recuados} ${saidaAFrente} ${transicaoAFrente} ${noPiso}`);
 });
 
 test('alvosDoTime (defesa): o goleiro nao muda e fica na grande area', () => {
@@ -365,4 +396,48 @@ test('transicao sem mudanca: logo depois de perder a bola o time pode ter alvo a
   }
   assert.ok(transicao > 10, `so ${transicao} decisoes em transicao`);
   assert.ok(frenteNaTransicao >= 2, `na transicao so ${frenteNaTransicao} a frente da bola`);
+});
+
+test('D32: com a bola parada (lateral) a D31 nao vale: quem defende vai para o alvo da bola parada, mesmo a frente da linha da bola', () => {
+  // A casa (Retranca 5-4-1) defende no próprio campo; depois de 6 s a bola sai pela lateral a 15 m do gol dela
+  // tocada por um zagueiro: lateral do visitante, com a casa na fase defesa.
+  const defensor = ESQUEMAS_PRONTOS.retranca541();
+  const atacante = criarEsquema('4-3-3');
+  for (const j of atacante.jogadores) j.atributos.controle = 1;
+  for (const j of defensor.jogadores) j.atributos.desarme = 0;
+  const { sim, interno } = criarNucleoBolaSolta({ casa: defensor, visitante: atacante, seed: 2, duracao: 300 });
+  const id = `visitante-${atacante.jogadores.find((j) => j.funcao === 'meia').id}`;
+  const prender = () => Object.assign(interno.corpo(id), { x: 20, y: 34, vx: 0, vy: 0 });
+  prender();
+  interno.dominar(id);
+  for (let i = 0; i < 6 * 60; i++) {
+    prender();
+    if (sim.estado().bola.dono === id) interno.dominar(id);
+    sim.passo();
+  }
+  assert.equal(sim.estado().bola.dono, id, 'o visitante segurou a bola');
+  interno.registrarChute({ de: id, xDest: 15, yDest: -5 });
+  interno.registrarToque('casa-4');
+  Object.assign(interno.bola, { x: 15, y: 0.3, z: 0.11, vx: 0, vy: -4, vz: 0 });
+  for (let i = 0; i < 120 && sim.estado().fase !== 'lateral'; i++) sim.passo();
+  assert.equal(sim.estado().fase, 'lateral');
+  const saida = jogadoresDeSaida(defensor);
+  let conferidos = 0;
+  let aFrenteNaLateral = 0;
+  for (let i = 0; i < 600 && sim.estado().fase === 'lateral'; i++) {
+    sim.passo();
+    const e = sim.estado();
+    if (e.fase !== 'lateral' || Math.round(e.t * 60) % 6 !== 0) continue;
+    const esperado = alvosDoTime(defensor, 'casa', 'defesa', e.bola, false);
+    for (const j of e.jogadores) {
+      if (j.time !== 'casa' || j.estado !== 'posicionando' || j.funcao === 'goleiro') continue;
+      const p = esperado.get(j.num);
+      assert.ok(Math.hypot(j.alvo.x - p.x, j.alvo.y - p.y) < 1e-6, `t=${e.t} ${j.id}`);
+      conferidos++;
+    }
+    const frente = aFrente(e, 'casa').filter((j) => !saida.has(j.num));
+    aFrenteNaLateral = Math.max(aFrenteNaLateral, frente.length);
+  }
+  assert.ok(conferidos > 20, `so ${conferidos} alvos conferidos na lateral`);
+  assert.ok(aFrenteNaLateral >= 3, `na lateral so ${aFrenteNaLateral} a frente da bola`);
 });

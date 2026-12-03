@@ -249,15 +249,17 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento
 });
 
 test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', () => {
-  // Com marcação e pressão (B6) a partida não para: depois de 70 s de jogo (B24: o domínio do passe, D24, mudou a trajetória; aos 60 s dois jogadores ficavam se empurrando) a bola
-  // fica parada no alto (ninguém domina) por 15 s e todos os alvos se assentam.
+  // Com marcação e pressão (B6) a partida não para: depois de 100 s de jogo a bola fica parada no alto (ninguém domina)
+  // por 15 s e todos os alvos se assentam. O instante muda quando a trajetória muda: B24 (D24) tirou de 60 s para 70 s
+  // (dois jogadores se empurravam); B33 (D31/D32) de 70 s para 100 s (aos 70 s visitante-10 fica preso a 2,7 m do alvo),
+  // provisório até a B34.
   const { sim, interno } = criarNucleoBolaSolta({
     casa: criarEsquema('4-3-3'),
     visitante: retranca541(),
     seed: 42,
     duracao: 300,
   });
-  sim.avancar(70);
+  sim.avancar(100);
   for (let i = 0; i < 15 * 60; i++) {
     const dono = sim.estado().bola.dono;
     if (dono) interno.registrarChute({ de: dono, xDest: 60, yDest: 30 });

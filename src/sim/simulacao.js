@@ -68,7 +68,8 @@ import {
  * defesa o alvo de cada jogador de linha fica atrás da linha da bola, a 2 m dela
  * rumo ao próprio gol (D31), menos quem pressiona, o marcador individual e até N
  * atacantes e pontas de saída (`jogadoresDeSaida`); a marcação por zona e a
- * cobertura também. O jogo com a bola entra com B8 em diante.
+ * cobertura também. O recuo nunca leva o alvo a menos de 5,5 m da própria linha
+ * de fundo e só vale com a bola rolando (fase `jogo`, D32). O jogo com a bola entra com B8 em diante.
  *
  * Marcação, pressão e cobertura (B6, `ia/marcacao.js`): no time que defende (o
  * adversário teve a bola por último), com um adversário dominando a bola em jogo
@@ -1080,9 +1081,11 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     atualizarMemoriaFases(memoriaFases, posse(), t);
     /** @type {Record<Time, 'ataque' | 'defesa' | 'transicao'>} */
     const fases = { casa: faseDoTime(memoriaFases, 'casa', t), visitante: faseDoTime(memoriaFases, 'visitante', t) };
+    // D32: a D31 (defesa atrás da linha da bola) só vale com a bola rolando; nas bolas paradas manda o posicionamento delas.
+    const rolando = fase === 'jogo';
     const alvos = {
-      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola),
-      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola),
+      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola, rolando),
+      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola, rolando),
     };
     // Bola solta em jogo: só o jogador de linha mais próximo de cada time vai nela.
     const solta = dono === null && !pausa && fase === 'jogo';
@@ -1171,9 +1174,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       if (ordem) {
         a.alvo = { x: ordem.alvo.x, y: ordem.alvo.y };
         // D31: na defesa a marcação por zona e a cobertura também ficam atrás da linha da bola (quem pressiona,
-        // o marcador individual e quem é de saída ficam isentos).
+        // o marcador individual e quem é de saída ficam isentos); só com a bola rolando (D32).
         const individual = ordem.estado === 'marcando' && a.esquema.marcacao.tipo === 'individual';
-        if (fases[a.time] === 'defesa' && ordem.estado !== 'pressionando' && !individual && !deSaida[a.time].has(a.num)) {
+        if (rolando && fases[a.time] === 'defesa' && ordem.estado !== 'pressionando' && !individual && !deSaida[a.time].has(a.num)) {
           a.alvo = alvoAtrasDaBola(a.alvo, bola, a.time);
         }
         a.estado = ordem.estado;
