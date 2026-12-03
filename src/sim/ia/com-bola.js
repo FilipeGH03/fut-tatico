@@ -504,6 +504,9 @@ export function alvoDoChute(time, portador, adversarios) {
 
 /**
  * Decide o que o portador faz: chute, passe ou condução (ordem no topo do arquivo).
+ * Passa abaixo do limiar em três casos: passe obrigatório (goleiro, saída de bola), `semProgresso`
+ * (parado há {@link TEMPO_PARADO_MAX} s) e canto sem saída (parado, com passe possível, e a melhor
+ * condução leva a menos de {@link DESLOC_MIN_CONDUCAO} m). Fora disso, conduz.
  * @param {EntradaComBola} entrada
  * @returns {Decisao}
  */
@@ -528,8 +531,8 @@ export function decidirComBola(entrada) {
   }
   const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios);
   // B20: parou num canto sem saída (a melhor condução não o leva a lugar nenhum): passa para o melhor, mesmo abaixo do limiar.
-  const chegou = Math.hypot(portador.vx, portador.vy) < VELOCIDADE_PARADO;
-  if (opcoes.length > 0 && chegou && Math.hypot(melhor.x - portador.x, melhor.y - portador.y) < DESLOC_MIN_CONDUCAO) {
+  const parado = Math.hypot(portador.vx, portador.vy) < VELOCIDADE_PARADO;
+  if (opcoes.length > 0 && parado && Math.hypot(melhor.x - portador.x, melhor.y - portador.y) < DESLOC_MIN_CONDUCAO) {
     return { tipo: 'passe', opcao: opcoes[0] };
   }
   return { tipo: 'conduzir', alvo: melhorQueSai ?? melhor };

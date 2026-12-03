@@ -101,7 +101,7 @@ test('pontuarPasses: passe curto que o destinatario so alcanca tarde perde PESO_
 
 // ------------------------------------------------------------------ partidas
 
-test('partidas (12 seeds, 300 s, 4-3-3 x 4-4-2): soma de no maximo 1 gol logo depois de passe errado e nenhum gol sem autor (D22)', () => {
+test('partidas (12 seeds, 300 s, 4-3-3 x 4-4-2): soma de no maximo 1 gol logo depois de passe errado do proprio time (gol sofrido) e nenhum gol sem autor (D22)', () => {
   const semAutor = [];
   const aposPasseErrado = [];
   for (let seed = 1; seed <= 12; seed++) {
@@ -113,7 +113,7 @@ test('partidas (12 seeds, 300 s, 4-3-3 x 4-4-2): soma de no maximo 1 gol logo de
       if (e.de === null) semAutor.push(`seed ${seed} t=${e.t}`);
       for (let j = i - 1; j >= 0; j--) {
         if (['passe', 'chute', 'recuperacao', 'desarme'].includes(ev[j].tipo)) {
-          if (ev[j].tipo === 'passe' && ev[j].resultado === 'errado') {
+          if (ev[j].tipo === 'passe' && ev[j].resultado === 'errado' && ev[j].time !== e.time) {
             aposPasseErrado.push(`seed ${seed} t=${e.t} (passe errado de t=${ev[j].t})`);
           }
           break;
