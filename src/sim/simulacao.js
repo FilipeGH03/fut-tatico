@@ -17,7 +17,7 @@ import {
   tentarDesarme,
   tentarDominio,
 } from './ia/disputa.js';
-import { TEMPO_MIN_POSSE, TEMPO_PARADO_MAX, VELOCIDADE_PARADO, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
+import { TEMPO_MIN_POSSE, TEMPO_PARADO_MAX, VELOCIDADE_PARADO, alvoDeConducao, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
 import {
   ALCANCE_DEFESA,
   TEMPO_SEGURAR_GOLEIRO,
@@ -1017,9 +1017,15 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     else if (inicioParado === null) inicioParado = agora;
     const semProgresso = inicioParado !== null && agora - inicioParado >= TEMPO_PARADO_MAX - 1e-9;
     const espera = a.funcao === 'goleiro' ? TEMPO_SEGURAR_GOLEIRO : TEMPO_MIN_POSSE;
-    if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) return;
     const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
     const adversarios = atletas.filter((x) => x.time !== a.time).map(paraIA);
+    if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) {
+      // B29 (D28): enquanto olha o jogo (TEMPO_MIN_POSSE) o jogador de linha já segue na direção da condução, em vez de parar.
+      if (a.funcao !== 'goleiro' && !passeNaSaida && !(escanteio && escanteio.cobrador === a)) {
+        alvoConducao = alvoDeConducao(a.time, paraIA(a), adversarios);
+      }
+      return;
+    }
     if (escanteio && escanteio.cobrador === a && cruzarEscanteio(a, adversarios)) return;
     const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios, passeObrigatorio: passeNaSaida, semProgresso });
     if (decisao.tipo === 'conduzir') {

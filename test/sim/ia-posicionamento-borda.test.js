@@ -74,7 +74,9 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
     // Snapshots a 10 Hz coincidem com os passos de IA (a cada 6 passos).
     if (s.fase === 'fim') continue;
     for (const lado of ['casa', 'visitante']) {
-      const opcoes = FASES.map((f) => alvosDoTime(esquemas[lado], lado, f, s.bola));
+      // B29: com a bola no gol (fase 'gol') o alvo é o da saída de bola, calculado com a bola no centro.
+      const bola = s.fase === 'gol' ? { x: L / 2, y: W / 2 } : s.bola;
+      const opcoes = FASES.map((f) => alvosDoTime(esquemas[lado], lado, f, bola));
       for (const j of s.jogadores) {
         // Marcação, pressão e cobertura (B6) trocam o alvo do posicionamento.
         // O goleiro tem a posição própria da B9 (ia/goleiro.js).

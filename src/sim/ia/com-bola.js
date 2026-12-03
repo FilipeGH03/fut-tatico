@@ -26,7 +26,10 @@ import { estaImpedido, xAtaque } from '../regras.js';
  *    impedido fica de fora. Passa para o melhor se a pontuação superar
  *    {@link LIMIAR_PASSE} (o goleiro passa sempre para o melhor).
  * 3. Condução: sem passe acima do limiar, conduz {@link PASSO_CONDUCAO} m para o
- *    espaço livre ({@link alvoDeConducao}).
+ *    espaço livre ({@link alvoDeConducao}), avançando e se afastando do adversário mais
+ *    próximo; as direções são avaliadas até {@link HORIZONTE_CONDUCAO} m (B29, D28). A simulação
+ *    já põe o portador de linha nessa direção enquanto ele olha o jogo ({@link TEMPO_MIN_POSSE}),
+ *    em vez de esperar parado a primeira decisão.
  *    Canto sem saída (B20): se o portador já parou ({@link VELOCIDADE_PARADO}) e a condução não leva
  *    a lugar nenhum (o melhor alvo fica a menos de {@link DESLOC_MIN_CONDUCAO} m dele, como na quina
  *    do campo) e há passe possível, ele passa para o melhor mesmo abaixo do limiar (recua ou cruza)
@@ -166,6 +169,15 @@ export const MARGEM_POSTE = 0.6;
 export const PASSO_CONDUCAO = 5;
 export const DIRECOES_CONDUCAO = Object.freeze([0, -30, 30, -60, 60, -90, 90]);
 export const ESPACO_MAX = 8;
+/**
+ * Horizonte da condução (B29, D28): além do ponto do passo, a direção é avaliada até este alcance (m);
+ * o adversário mais perto do trecho passo→horizonte pesa {@link PESO_HORIZONTE}. Quem tem um marcador
+ * mais adiante na reta prefere a direção livre; {@link PESO_AFASTAR} premia afastar-se do adversário
+ * mais próximo do portador (por passo, de -1 a 1), com peso que vai de 0 (a {@link ESPACO_MAX} m) ao cheio (encostado).
+ */
+export const HORIZONTE_CONDUCAO = 12;
+export const PESO_HORIZONTE = 0.2;
+export const PESO_AFASTAR = 3;
 /** Distância (m) das linhas que o alvo da condução respeita. */
 export const MARGEM_CONDUCAO = 1;
 /** Deslocamento mínimo (m) do alvo da condução; abaixo disso o portador está sem saída (B20). */
@@ -568,7 +580,9 @@ function passeDeReserva({ time, portador, companheiros }) {
 /**
  * Alvo da condução: o ponto a {@link PASSO_CONDUCAO} m, entre as
  * {@link DIRECOES_CONDUCAO} (em relação à direção de ataque), com mais espaço
- * livre e avanço: `0,5·avanço/PASSO + min(adversário mais perto, ESPACO_MAX)/ESPACO_MAX`.
+ * livre e avanço: `0,5·avanço/PASSO + min(adversário mais perto do ponto, ESPACO_MAX)/ESPACO_MAX
+ * + PESO_HORIZONTE·min(adversário mais perto do trecho ponto→{@link HORIZONTE_CONDUCAO} m, ESPACO_MAX)/ESPACO_MAX
+ * + PESO_AFASTAR·(quanto o ponto se afasta do adversário mais perto do portador, por passo, de -1 a 1)` (B29, D28).
  * O ponto fica a {@link MARGEM_CONDUCAO} m das linhas. Empate: a primeira direção.
  * Se o melhor ponto fica a menos de {@link DESLOC_MIN_CONDUCAO} m do portador (encostado
  * na linha ou no canto, B20), vale o melhor entre os que se afastam pelo menos isso, quando houver.
@@ -580,6 +594,21 @@ function passeDeReserva({ time, portador, companheiros }) {
 export function alvoDeConducao(time, portador, adversarios) {
   const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios);
   return melhorQueSai ?? melhor;
+}
+
+/**
+ * Distância (m) de `p` ao segmento `a`-`b`.
+ * @param {Ponto} p
+ * @param {Ponto} a
+ * @param {Ponto} b
+ * @returns {number}
+ */
+function distanciaAoSegmento(p, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const c = dx * dx + dy * dy;
+  const u = c < 1e-12 ? 0 : limitar01(((p.x - a.x) * dx + (p.y - a.y) * dy) / c);
+  return Math.hypot(p.x - (a.x + dx * u), p.y - (a.y + dy * u));
 }
 
 /**
@@ -599,21 +628,43 @@ function avaliarConducao(time, portador, adversarios) {
   /** @type {Ponto | null} */
   let melhorQueSai = null;
   let melhorNotaQueSai = -Infinity;
+  // Adversário mais próximo do portador: referência para "afastar-se dele" (D28).
+  let dPerto = Infinity;
+  for (const a of adversarios) dPerto = Math.min(dPerto, Math.hypot(a.x - portador.x, a.y - portador.y));
+  // Afastar-se dele só pesa com o marcador por perto (ESPACO_MAX) e cresce até encostar: correr de encontro a ele é parar na colisão.
+  const pesoAfastar = PESO_AFASTAR * limitar01((ESPACO_MAX - dPerto) / (ESPACO_MAX - ENCOSTADO));
   for (const graus of DIRECOES_CONDUCAO) {
     const ang = base + (graus * Math.PI) / 180;
     const p = {
       x: limitar(portador.x + Math.cos(ang) * PASSO_CONDUCAO, MARGEM_CONDUCAO, CAMPO.comprimento - MARGEM_CONDUCAO),
       y: limitar(portador.y + Math.sin(ang) * PASSO_CONDUCAO, MARGEM_CONDUCAO, CAMPO.largura - MARGEM_CONDUCAO),
     };
+    const horizonte = {
+      x: limitar(portador.x + Math.cos(ang) * HORIZONTE_CONDUCAO, MARGEM_CONDUCAO, CAMPO.comprimento - MARGEM_CONDUCAO),
+      y: limitar(portador.y + Math.sin(ang) * HORIZONTE_CONDUCAO, MARGEM_CONDUCAO, CAMPO.largura - MARGEM_CONDUCAO),
+    };
     let espaco = ESPACO_MAX;
-    for (const a of adversarios) espaco = Math.min(espaco, Math.hypot(a.x - p.x, a.y - p.y));
+    let espacoLonge = ESPACO_MAX;
+    let dPertoDoPonto = Infinity;
+    for (const a of adversarios) {
+      const dp = Math.hypot(a.x - p.x, a.y - p.y);
+      espaco = Math.min(espaco, dp);
+      dPertoDoPonto = Math.min(dPertoDoPonto, dp);
+      espacoLonge = Math.min(espacoLonge, distanciaAoSegmento(a, p, horizonte));
+    }
     const avanco = xAtaque(time, p.x) - xAtaque(time, portador.x);
-    const nota = (0.5 * avanco) / PASSO_CONDUCAO + espaco / ESPACO_MAX;
+    const afastar = Number.isFinite(dPerto) ? limitar((dPertoDoPonto - dPerto) / PASSO_CONDUCAO, -1, 1) : 0;
+    const deslocamento = Math.hypot(p.x - portador.x, p.y - portador.y);
+    const nota =
+      (0.5 * avanco) / PASSO_CONDUCAO +
+      espaco / ESPACO_MAX +
+      (PESO_HORIZONTE * espacoLonge) / ESPACO_MAX +
+      pesoAfastar * afastar;
     if (nota > melhorNota + 1e-12) {
       melhorNota = nota;
       melhor = p;
     }
-    if (Math.hypot(p.x - portador.x, p.y - portador.y) >= DESLOC_MIN_CONDUCAO && nota > melhorNotaQueSai + 1e-12) {
+    if (deslocamento >= DESLOC_MIN_CONDUCAO && nota > melhorNotaQueSai + 1e-12) {
       melhorNotaQueSai = nota;
       melhorQueSai = p;
     }

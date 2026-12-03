@@ -288,7 +288,8 @@ test('Retranca 5-4-1 com a bola parada no campo dela: no maximo 1 jogador de lin
         for (const j of frente) assert.equal(j.funcao, 'atacante', `${defende} seed ${seed} t=${e.t} ${j.id}`);
         // Os corpos também, depois de chegar (10 s depois de perder a bola: 3 s de transição e o caminho de volta, com freio na chegada; com 1 m de folga para colisão e chegada).
         if (desdePerda(e) >= 10) {
-          const corpos = aFrente(e, defende, 'corpo', 1).filter((j) => j.estado !== 'pressionando');
+          // B29: quem está a menos de 3 m da bola (preso entre o portador, que o teste segura parado, e quem pressiona) não conta (B7).
+          const corpos = aFrente(e, defende, 'corpo', 1).filter((j) => j.estado !== 'pressionando' && Math.hypot(j.x - e.bola.x, j.y - e.bola.y) >= 3);
           assert.ok(corpos.length <= 1, `${defende} seed ${seed} t=${e.t} corpos: ${corpos.map((j) => j.id).join(', ')}`);
           corposConferidos++;
         }
@@ -296,7 +297,8 @@ test('Retranca 5-4-1 com a bola parada no campo dela: no maximo 1 jogador de lin
       }
     }
   }
-  assert.ok(conferidos > 300, `so ${conferidos} decisoes com a bola presa`);
+  // B29: o desarme sorteado nos primeiros segundos muda com a trajetória (seeds 1 e 3 perdiam a bola cedo); o piso era 300.
+  assert.ok(conferidos > 200, `so ${conferidos} decisoes com a bola presa`);
   assert.ok(corposConferidos > 60, `so ${corposConferidos} decisoes com os corpos conferidos`);
   assert.ok(comPressao > 0, 'ninguem pressionou');
 });
