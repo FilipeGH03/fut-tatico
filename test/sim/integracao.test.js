@@ -60,10 +60,13 @@ test('partida de 300 s com seed 42: duas rodadas dao eventos identicos, sem NaN 
   assert.ok(b.segundos < 10, `a partida levou ${b.segundos.toFixed(1)} s de CPU`);
 });
 
-test('finalizacoes somadas em 4 seeds (42, 1, 2, 3) somam pelo menos 4, sem depender de uma seed so', () => {
-  const porSeed = [42, 1, 2, 3].map((seed) => rodar(seed).sim.eventos().filter((e) => e.tipo === 'chute').length);
+// D33: soma as seeds 1 a 12 (mesmo criterio somado da D22), em vez de exigir um minimo em poucas seeds.
+const SEEDS_FINALIZACOES = Array.from({ length: 12 }, (_, i) => i + 1);
+
+test('finalizacoes somadas nas seeds 1 a 12 (4-3-3 x 4-4-2, 300 s) somam pelo menos 12, sem depender de uma seed so (D33)', () => {
+  const porSeed = SEEDS_FINALIZACOES.map((seed) => rodar(seed).sim.eventos().filter((e) => e.tipo === 'chute').length);
   const total = porSeed.reduce((x, y) => x + y, 0);
-  assert.ok(total >= 4, `finalizacoes por seed: ${porSeed.join(', ')}`);
+  assert.ok(total >= 12, `finalizacoes por seed: ${porSeed.join(', ')} (total ${total})`);
 });
 
 test('tools/simular.js --seed 42 imprime placar e estatisticas', () => {

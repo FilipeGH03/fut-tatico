@@ -17,7 +17,7 @@ import {
   tentarDesarme,
   tentarDominio,
 } from './ia/disputa.js';
-import { TEMPO_MIN_POSSE, TEMPO_PARADO_MAX, VELOCIDADE_PARADO, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
+import { TEMPO_MIN_POSSE, TEMPO_PARADO_MAX, VELOCIDADE_PARADO, alvoDeConducao, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
 import {
   ALCANCE_DEFESA,
   TEMPO_SEGURAR_GOLEIRO,
@@ -68,7 +68,8 @@ import {
  * defesa o alvo de cada jogador de linha fica atrás da linha da bola, a 2 m dela
  * rumo ao próprio gol (D31), menos quem pressiona, o marcador individual e até N
  * atacantes e pontas de saída (`jogadoresDeSaida`); a marcação por zona e a
- * cobertura também. O jogo com a bola entra com B8 em diante.
+ * cobertura também. O recuo nunca leva o alvo a menos de 5,5 m da própria linha
+ * de fundo e só vale com a bola rolando (fase `jogo`, D32). O jogo com a bola entra com B8 em diante.
  *
  * Marcação, pressão e cobertura (B6, `ia/marcacao.js`): no time que defende (o
  * adversário teve a bola por último), com um adversário dominando a bola em jogo
@@ -1016,9 +1017,15 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     else if (inicioParado === null) inicioParado = agora;
     const semProgresso = inicioParado !== null && agora - inicioParado >= TEMPO_PARADO_MAX - 1e-9;
     const espera = a.funcao === 'goleiro' ? TEMPO_SEGURAR_GOLEIRO : TEMPO_MIN_POSSE;
-    if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) return;
     const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
     const adversarios = atletas.filter((x) => x.time !== a.time).map(paraIA);
+    if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) {
+      // B29 (D28): enquanto olha o jogo (TEMPO_MIN_POSSE) o jogador de linha já segue na direção da condução, em vez de parar.
+      if (a.funcao !== 'goleiro' && !passeNaSaida && !(escanteio && escanteio.cobrador === a)) {
+        alvoConducao = alvoDeConducao(a.time, paraIA(a), adversarios);
+      }
+      return;
+    }
     if (escanteio && escanteio.cobrador === a && cruzarEscanteio(a, adversarios)) return;
     const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios, passeObrigatorio: passeNaSaida, semProgresso });
     if (decisao.tipo === 'conduzir') {
@@ -1080,9 +1087,11 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     atualizarMemoriaFases(memoriaFases, posse(), t);
     /** @type {Record<Time, 'ataque' | 'defesa' | 'transicao'>} */
     const fases = { casa: faseDoTime(memoriaFases, 'casa', t), visitante: faseDoTime(memoriaFases, 'visitante', t) };
+    // D32: a D31 (defesa atrás da linha da bola) só vale com a bola rolando; nas bolas paradas manda o posicionamento delas.
+    const rolando = fase === 'jogo';
     const alvos = {
-      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola),
-      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola),
+      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola, rolando),
+      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola, rolando),
     };
     // Bola solta em jogo: só o jogador de linha mais próximo de cada time vai nela.
     const solta = dono === null && !pausa && fase === 'jogo';
@@ -1171,9 +1180,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       if (ordem) {
         a.alvo = { x: ordem.alvo.x, y: ordem.alvo.y };
         // D31: na defesa a marcação por zona e a cobertura também ficam atrás da linha da bola (quem pressiona,
-        // o marcador individual e quem é de saída ficam isentos).
+        // o marcador individual e quem é de saída ficam isentos); só com a bola rolando (D32).
         const individual = ordem.estado === 'marcando' && a.esquema.marcacao.tipo === 'individual';
-        if (fases[a.time] === 'defesa' && ordem.estado !== 'pressionando' && !individual && !deSaida[a.time].has(a.num)) {
+        if (rolando && fases[a.time] === 'defesa' && ordem.estado !== 'pressionando' && !individual && !deSaida[a.time].has(a.num)) {
           a.alvo = alvoAtrasDaBola(a.alvo, bola, a.time);
         }
         a.estado = ordem.estado;
@@ -1232,11 +1241,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
 
   function passo() {
     if (terminou()) return;
-    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem));
-    forcarPosicaoDaSaida();
     const portador = dono !== null && !pausa ? atleta(dono) : null;
-    // B18: o goleiro com a bola na mão não leva a bola além das linhas (nem para o próprio gol).
-    if (portador && portador.funcao === 'goleiro') conterComBola(portador.corpo);
+    // B18/B22: o goleiro com a bola na mão não leva a bola além das linhas (nem para o próprio gol); é contido
+    // antes da separação de colisão (D11), para que o adversário colado nele não o empurre de volta para fora.
+    const conterGoleiro = portador && portador.funcao === 'goleiro' ? () => conterComBola(portador.corpo) : undefined;
+    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem), conterGoleiro);
+    forcarPosicaoDaSaida();
     if (pausa) {
       // Reposição ou gol: a bola espera parada no ponto.
     } else if (portador) {

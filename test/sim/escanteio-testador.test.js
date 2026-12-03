@@ -84,14 +84,17 @@ test('escanteio: esquema com todos os jogadores de linha na mesma marca (todos a
   }
 });
 
-test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganhou, e a mesma seed repete tudo (seeds 2 e 4, 600 s)', () => {
+test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganhou, e a mesma seed repete tudo (seeds 10 e 30, 600 s)', () => {
   const rodar = (seed) => {
     const sim = criarSimulacao({ casa: posse433(), visitante: retranca541(), cenario: 'partida', seed, duracao: 600 });
     sim.avancar(600);
     return { ev: sim.eventos(), est: sim.estado() };
   };
   let total = 0;
-  for (const seed of [2, 4]) {
+  // Escanteio é raro na partida corrida: a soma das seeds tem que dar ao menos 2. B33 (D31/D32, defesa atrás da
+  // linha da bola) zerou os de 2 e 4; entram 6 (escanteio até a D32), 3 e 7 (um cada com a D32). B29 (D28, condução
+  // para o espaço) mudou a trajetória de novo: nas seeds 1 a 40 só 10 e 30 têm escanteio (um cada).
+  for (const seed of [10, 30]) {
     const { ev } = rodar(seed);
     ev.forEach((e, i) => {
       if (e.tipo !== 'escanteio') return;

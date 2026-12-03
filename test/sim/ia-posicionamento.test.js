@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DESLIZE,
   DURACAO_TRANSICAO,
+  PISO_RECUO,
   RECUO_BOLA,
   alvosDoTime,
   atualizarMemoriaFases,
@@ -122,10 +123,10 @@ test('largura: muda a abertura em y; 0,5 deixa a foto como desenhada', () => {
 
 // Linha esperada na defesa pela D16, em x normalizado do próprio time:
 // min(x_deslizado, max(foto.x, alturaLinha)); com a D31 (a linha nunca é de saída)
-// também x <= x_bola − 2 m, sem passar do próprio gol.
+// também x <= x_bola − 2 m, mas o recuo nunca passa de 5,5 m da própria linha de fundo (D32).
 function linhaD16(fotoX, alturaLinha, k, bolaX) {
   const deslizado = fotoX + k * (bolaX - fotoX);
-  return Math.max(0, Math.min(deslizado, Math.max(fotoX, alturaLinha), bolaX - RECUO_BOLA / L));
+  return Math.max(0, Math.min(deslizado, Math.max(fotoX, alturaLinha), Math.max(bolaX - RECUO_BOLA / L, PISO_RECUO / L)));
 }
 
 test('altura da linha (D16): na defesa a linha (zagueiros e laterais) so tem o deslize limitado: x = min(deslizado, max(foto.x, alturaLinha · 105 m))', () => {
@@ -175,16 +176,16 @@ test('altura da linha (D16): 4-4-2 padrao com a bola no proprio campo fica perto
   for (const lado of ['casa', 'visitante']) {
     const proprioX = (x) => (lado === 'casa' ? x : L - x);
     for (const bx of [5, 15, 25, 35, 45]) {
-      // D31: a linha desenhada, mas nunca a menos de 2 m atrás da bola.
+      // D31: a linha desenhada, mas nunca a menos de 2 m atrás da bola; o recuo para a 5,5 m da linha de fundo (D32).
+      const limite = Math.max(bx - RECUO_BOLA, PISO_RECUO);
       const atras =
-        linha.reduce((s, id) => s + Math.max(0, Math.min(e.jogadores[id - 1].posicoes.defesa.x * L, bx - RECUO_BOLA)), 0) /
-        linha.length;
+        linha.reduce((s, id) => s + Math.min(e.jogadores[id - 1].posicoes.defesa.x * L, limite), 0) / linha.length;
       for (const by of [10, 34, 58]) {
         const a = alvosDoTime(e, lado, 'defesa', { x: proprioX(bx), y: by });
         const m = media(a, (p) => proprioX(p.x));
         // Desliza no máximo compactacao · DESLIZE da distância até a bola: perto da linha desenhada (atrás da bola, D31).
         assert.ok(Math.abs(m - atras) < 6, `${lado} bola ${bx},${by}: linha em ${m}, desenhada ${desenhada}, atras da bola ${atras}`);
-        assert.ok(m <= bx - RECUO_BOLA + EPS || bx < RECUO_BOLA, `${lado} bola ${bx},${by}: linha em ${m} a frente da bola`);
+        assert.ok(m <= limite + EPS, `${lado} bola ${bx},${by}: linha em ${m} a frente da bola`);
       }
     }
   }

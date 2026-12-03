@@ -37,7 +37,7 @@ A partida começa em fase `saida`: bola parada no centro, com o jogador de linha
 
 ## Defesa atrás da linha da bola
 
-Na fase `defesa` (depois dos 3 s de transição), o alvo de cada jogador de linha fica entre a bola e o próprio gol, a pelo menos 2 m da bola rumo ao gol (D31; `alvosDoTime` e `alvoAtrasDaBola`, `src/sim/ia/posicionamento.js`); vale também para a marcação por zona e a cobertura. Ficam isentos quem pressiona o portador, o marcador individual e até N jogadores de saída, os atacantes e depois as pontas mais adiantados na foto de defesa (`jogadoresDeSaida`), com N = min(round(3·s), atacantes + pontas) e s = ((1 − compactação) + altura da linha)/2. O teto da linha defensiva (D16) continua valendo.
+Na fase `defesa` (depois dos 3 s de transição), o alvo de cada jogador de linha fica entre a bola e o próprio gol, a pelo menos 2 m da bola rumo ao gol (D31; `alvosDoTime` e `alvoAtrasDaBola`, `src/sim/ia/posicionamento.js`); vale também para a marcação por zona e a cobertura. Ficam isentos quem pressiona o portador, o marcador individual e até N jogadores de saída, os atacantes e depois as pontas mais adiantados na foto de defesa (`jogadoresDeSaida`), com N = min(round(3·s), atacantes + pontas) e s = ((1 − compactação) + altura da linha)/2. O teto da linha defensiva (D16) continua valendo. O recuo nunca leva o alvo a menos de 5,5 m da própria linha de fundo (linha da pequena área), e a regra só vale com a bola rolando (fase de jogo `jogo`): em escanteio, lateral, tiro de meta e saída manda o posicionamento da bola parada (D32).
 
 ## Escanteio
 

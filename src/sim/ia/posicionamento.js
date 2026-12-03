@@ -27,7 +27,11 @@ import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
  *    nunca é puxada para trás pelo teto (alturaLinha 0 não põe a linha no gol);
  * 5. atrás da linha da bola (só na defesa, D31): o alvo de cada jogador de linha
  *    fica entre a bola e o próprio gol, `x <= x_bola − {@link RECUO_BOLA}` m
- *    (no referencial do time), menos os {@link jogadoresDeSaida} (até
+ *    (no referencial do time), mas o recuo nunca leva o alvo a menos de
+ *    {@link PISO_RECUO} m da própria linha de fundo (D32; um alvo que já estava
+ *    mais perto do gol não muda). Só vale com a bola rolando (fase de jogo
+ *    `jogo`, D32): a simulação desliga a regra nas bolas paradas. Ficam fora
+ *    os {@link jogadoresDeSaida} (até
  *    {@link quantosDeSaida} atacantes e pontas que ficam para a saída). O teto
  *    da linha (passo 4) continua; vale o menor dos dois. Quem pressiona e o
  *    marcador individual (B6) têm ordem própria e não usam este alvo; o alvo da
@@ -61,6 +65,9 @@ export const LARGURA_MAX = 1.4;
 
 /** D31: distância (m) mínima entre o alvo de quem defende e a bola, rumo ao próprio gol. */
 export const RECUO_BOLA = 2;
+
+/** D32: o recuo da D31 nunca leva o alvo a menos desta distância (m) da própria linha de fundo (linha da pequena área). */
+export const PISO_RECUO = CAMPO.areaPequenaProfundidade;
 
 /** D31: funções que podem ficar à frente da bola para a saída (na ordem de preferência). */
 export const FUNCOES_SAIDA = Object.freeze(['atacante', 'ponta']);
@@ -192,9 +199,21 @@ export function jogadoresDeSaida(esquema) {
 }
 
 /**
+ * D31 e D32: até onde (m, medido da própria linha de fundo) o alvo de quem
+ * defende pode ir com a bola a `xBola` m da própria linha de fundo:
+ * `max(xBola − RECUO_BOLA, PISO_RECUO)`.
+ * @param {number} xBola m, no referencial do time
+ * @returns {number}
+ */
+export function limiteAtrasDaBola(xBola) {
+  return Math.max(xBola - RECUO_BOLA, PISO_RECUO);
+}
+
+/**
  * D31: o alvo (metros) levado para trás da linha da bola, se estiver à frente
- * dela: no referencial do time, `x <= x_bola − {@link RECUO_BOLA}` (a casa
- * defende x = 0, o visitante x = 105). Só o x muda; o resultado fica no campo.
+ * dela: no referencial do time, `x <= max(x_bola − {@link RECUO_BOLA},
+ * {@link PISO_RECUO})` ({@link limiteAtrasDaBola}; a casa defende x = 0, o
+ * visitante x = 105). Só o x muda; o resultado fica no campo.
  * @param {Ponto} alvo m
  * @param {Ponto} bola m
  * @param {Lado} time
@@ -202,7 +221,10 @@ export function jogadoresDeSaida(esquema) {
  */
 export function alvoAtrasDaBola(alvo, bola, time) {
   const b = limitarAoCampoMetros(bola);
-  const x = time === 'casa' ? Math.min(alvo.x, b.x - RECUO_BOLA) : Math.max(alvo.x, b.x + RECUO_BOLA);
+  const x =
+    time === 'casa'
+      ? Math.min(alvo.x, limiteAtrasDaBola(b.x))
+      : Math.max(alvo.x, CAMPO.comprimento - limiteAtrasDaBola(CAMPO.comprimento - b.x));
   return limitarAoCampoMetros({ x, y: alvo.y });
 }
 
@@ -212,9 +234,10 @@ export function alvoAtrasDaBola(alvo, bola, time) {
  * @param {Lado} time
  * @param {Fase} fase
  * @param {Ponto} bola posição da bola em metros
+ * @param {boolean} [bolaRolando] D32: a D31 (atrás da linha da bola) só vale com a bola rolando (fase de jogo `jogo`)
  * @returns {Map<number, Ponto>} id do esquema → alvo em metros
  */
-export function alvosDoTime(esquema, time, fase, bola) {
+export function alvosDoTime(esquema, time, fase, bola, bolaRolando = true) {
   const { compactacao, largura, alturaLinha } = esquema.time;
   const k = compactacao * DESLIZE;
   const fL = fatorLargura(largura);
@@ -224,8 +247,9 @@ export function alvosDoTime(esquema, time, fase, bola) {
   );
 
   const linha = linhaDefensiva(esquema);
-  const deSaida = fase === 'defesa' ? jogadoresDeSaida(esquema) : new Set();
-  const atrasDaBola = b.x - RECUO_BOLA / CAMPO.comprimento;
+  const atras = fase === 'defesa' && bolaRolando;
+  const deSaida = atras ? jogadoresDeSaida(esquema) : new Set();
+  const atrasDaBola = limiteAtrasDaBola(b.x * CAMPO.comprimento) / CAMPO.comprimento;
 
   /** @type {Map<number, Ponto>} */
   const alvos = new Map();
@@ -242,7 +266,7 @@ export function alvosDoTime(esquema, time, fase, bola) {
       y = limitar(y, AREA.yMin, AREA.yMax);
     } else {
       if (fase === 'defesa' && linha.has(j.id)) x = Math.min(x, tetoLinha(foto.x, alturaLinha));
-      if (fase === 'defesa' && !deSaida.has(j.id)) x = Math.min(x, atrasDaBola);
+      if (atras && !deSaida.has(j.id)) x = Math.min(x, atrasDaBola);
       x = limitar(x, 0, 1);
       y = limitar(y, 0, 1);
     }

@@ -177,7 +177,7 @@ score = peso_da_seta_definida_pelo_técnico
       − distância excessiva
 ```
 
-- O jogador passa se a melhor pontuação superar um limiar. Se não superar, conduz para o espaço livre. Perto da área, com ângulo, ele chuta.
+- O jogador passa se a melhor pontuação superar um limiar. Se não superar, conduz para o espaço livre (avançando e se afastando do adversário mais próximo, com as direções avaliadas até 12 m; o jogador de linha já segue nessa direção enquanto olha o jogo, nos primeiros 0,3 s com a bola), com duas exceções em que passa mesmo abaixo do limiar: canto sem saída (parado e a condução não leva a lugar nenhum) e parado há 1,5 s sem progresso. Perto da área, com ângulo, ele chuta.
 - O **risco de interceptação** vem da mesma conta do pitch control: tempo do adversário até a linha × tempo da bola.
 
 ### 4.5 Regras do jogo (simplificadas)
