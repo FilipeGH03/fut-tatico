@@ -79,11 +79,12 @@ export const MARGEM_COM_BOLA = 0.5;
  * o dono) para além da linha de fundo, e o gol sai sem autor.
  *
  * @param {{ x: number, y: number, vx: number, vy: number }} corpo
+ * @param {number} [margem] folga (m) para dentro das linhas (padrão {@link MARGEM_COM_BOLA})
  * @returns {boolean} true se o corpo foi movido
  */
-export function conterComBola(corpo) {
-  const x = limitar(corpo.x, MARGEM_COM_BOLA, CAMPO.comprimento - MARGEM_COM_BOLA);
-  const y = limitar(corpo.y, MARGEM_COM_BOLA, CAMPO.largura - MARGEM_COM_BOLA);
+export function conterComBola(corpo, margem = MARGEM_COM_BOLA) {
+  const x = limitar(corpo.x, margem, CAMPO.comprimento - margem);
+  const y = limitar(corpo.y, margem, CAMPO.largura - margem);
   const movex = x !== corpo.x;
   const movey = y !== corpo.y;
   if (movex) {

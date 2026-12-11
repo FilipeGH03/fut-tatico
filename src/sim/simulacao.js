@@ -22,6 +22,7 @@ import {
   ALCANCE_DEFESA,
   TEMPO_SEGURAR_GOLEIRO,
   conterComBola,
+  MARGEM_COM_BOLA,
   momentoDeDefender,
   naPropriaArea,
   pontoDeDefesa,
@@ -229,6 +230,9 @@ const VELOCIDADE_BOLA_PARADA = 1;
 
 /** Passos de física por decisão da IA. */
 const PASSOS_POR_IA = Math.round(TEMPO.fisicaHz / IA_HZ);
+
+/** B23: folga (m) para dentro das linhas que o jogador de linha com a bola respeita (o raio da bola, 0,11 m, quase); o goleiro usa {@link MARGEM_COM_BOLA}. */
+const MARGEM_PORTADOR_LINHA = 0.1;
 /** Passos de física por snapshot do histórico. */
 const PASSOS_POR_HIST = Math.round(TEMPO.fisicaHz / HIST_HZ);
 
@@ -1242,10 +1246,13 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   function passo() {
     if (terminou()) return;
     const portador = dono !== null && !pausa ? atleta(dono) : null;
-    // B18/B22: o goleiro com a bola na mão não leva a bola além das linhas (nem para o próprio gol); é contido
-    // antes da separação de colisão (D11), para que o adversário colado nele não o empurre de volta para fora.
-    const conterGoleiro = portador && portador.funcao === 'goleiro' ? () => conterComBola(portador.corpo) : undefined;
-    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem), conterGoleiro);
+    // B18/B22/B23: quem está com a bola (goleiro ou jogador de linha conduzindo) não a leva além das linhas:
+    // é contido antes da separação de colisão (D11), para que o adversário colado nele não o empurre de volta
+    // para fora; a bola acompanha o dono, então frear o corpo na linha freia a bola.
+    const conterPortador = portador
+      ? () => conterComBola(portador.corpo, portador.funcao === 'goleiro' ? MARGEM_COM_BOLA : MARGEM_PORTADOR_LINHA)
+      : undefined;
+    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem), conterPortador);
     forcarPosicaoDaSaida();
     if (pausa) {
       // Reposição ou gol: a bola espera parada no ponto.
