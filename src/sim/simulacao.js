@@ -35,7 +35,7 @@ import {
   caminhoSemTravar,
   escolherAlvoCruzamento,
   executarCruzamentoEscanteio,
-  naAreaAtacada,
+  quedaPretendida,
 } from './ia/escanteio.js';
 import { abrirLinhasDePasse } from './ia/linha-passe.js';
 import { ordensDefensivas } from './ia/marcacao.js';
@@ -655,7 +655,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       if (!alvo) continue;
       const fora = Math.hypot(a.corpo.x - alvo.x, a.corpo.y - alvo.y) > TOLERANCIA_ESCANTEIO;
       const guarda = alvo.papel === 'fica' || alvo.papel === 'saida';
-      if (guarda ? naAreaAtacada(escanteio.time, a.corpo) : fora) colocarNoAlvo(a, alvo);
+      if (guarda ? naPropriaArea(oposto(escanteio.time), a.corpo) : fora) colocarNoAlvo(a, alvo);
     }
   }
 
@@ -672,7 +672,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       const alvo = e.alvos.get(a.id);
       if (!alvo) continue;
       if (alvo.papel === 'fica' || alvo.papel === 'saida') {
-        if (naAreaAtacada(e.time, a.corpo)) falta += 1;
+        if (naPropriaArea(oposto(e.time), a.corpo)) falta += 1;
         continue;
       }
       falta += Math.max(0, Math.hypot(a.corpo.x - alvo.x, a.corpo.y - alvo.y) - TOLERANCIA_ESCANTEIO);
@@ -1151,7 +1151,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       aleatorio,
     );
     lancar(bola, ex.velocidade, ex.angulo, ex.direcao);
-    registrarPasse({ de: a.id, para: escolhido.id, xDest: mira.x, yDest: mira.y });
+    // O evento grava a queda pretendida (a mira do contrato 1.3), não o companheiro.
+    const queda = quedaPretendida(origem, mira);
+    registrarPasse({ de: a.id, para: escolhido.id, xDest: queda.x, yDest: queda.y });
     return true;
   }
 

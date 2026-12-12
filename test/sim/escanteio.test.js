@@ -14,12 +14,15 @@ import {
   caminhoSemTravar,
   escolherAlvoCruzamento,
   executarCruzamentoEscanteio,
-  naAreaAtacada,
   pontoDoEscanteio,
 } from '../../src/sim/ia/escanteio.js';
+import { naPropriaArea } from '../../src/sim/ia/goleiro.js';
+import { oposto } from '../../src/sim/regras.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
 
 const L = CAMPO.comprimento;
+/** A grande área que `atacante` ataca (a do adversário dele). */
+const naAreaAtacada = (atacante, p, folga) => naPropriaArea(oposto(atacante), p, folga);
 const W = CAMPO.largura;
 const CANTOS = [
   { time: 'casa', canto: { x: L, y: 0 } },

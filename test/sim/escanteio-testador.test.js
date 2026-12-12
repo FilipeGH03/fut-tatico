@@ -5,10 +5,13 @@ import { criarEsquema, funcaoEscanteio } from '../../src/nucleo/esquema.js';
 import { posse433, retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { criarBola, passoBola } from '../../src/sim/bola.js';
 import { PAUSA_ESCANTEIO_MAX, criarNucleoSimulacao, criarSimulacao } from '../../src/sim/simulacao.js';
-import { naAreaAtacada } from '../../src/sim/ia/escanteio.js';
+import { naPropriaArea } from '../../src/sim/ia/goleiro.js';
+import { oposto } from '../../src/sim/regras.js';
 
 const L = CAMPO.comprimento;
 const W = CAMPO.largura;
+/** A grande área que `atacante` ataca (a do adversário dele). */
+const naAreaAtacada = (atacante, p, folga) => naPropriaArea(oposto(atacante), p, folga);
 
 function voo(bola) {
   const b = criarBola();

@@ -300,13 +300,27 @@ function tabelaAerea(toque) {
  * @param {number} distancia m
  * @returns {{ velocidade: number, angulo: number, alcance: number, tempo: number }}
  */
-export function parametrosAereos(toque, distancia) {
-  let melhor = tabelaAerea(toque)[0];
-  for (const l of tabelaAerea(toque)) {
+export function parametrosAereos(toque, distancia, angulo) {
+  const linhas = tabelaAerea(toque).filter((l) => angulo === undefined || l.angulo === angulo);
+  let melhor = linhas[0];
+  for (const l of linhas) {
     const d = Math.abs(l.alcance - distancia) - Math.abs(melhor.alcance - distancia);
     if (d < -1e-9 || (Math.abs(d) <= 1e-9 && l.velocidade < melhor.velocidade)) melhor = l;
   }
   return melhor;
+}
+
+/**
+ * Alcance máximo (m) do primeiro quique de um toque aéreo lançado no `angulo` dado (a maior velocidade da
+ * faixa da tabela para esse ângulo).
+ * @param {'lancamento' | 'cruzamento'} toque
+ * @param {number} angulo graus, inteiro dentro da faixa do toque
+ * @returns {number}
+ */
+export function alcanceMaximoAereo(toque, angulo) {
+  let max = -Infinity;
+  for (const l of tabelaAerea(toque)) if (l.angulo === angulo) max = Math.max(max, l.alcance);
+  return max;
 }
 
 /**
@@ -718,12 +732,13 @@ export function parametrosChute(distancia, finalizacao) {
  * @param {Toque} toque
  * @param {number} distancia m
  * @param {number} atributo `finalizacao` no chute (os demais toques não usam)
+ * @param {number} [angulo] graus fixos para o toque aéreo (ex.: o cruzamento do escanteio, D27); sem ele, o da tabela
  * @returns {{ velocidade: number, angulo: number }}
  */
-export function parametrosToque(toque, distancia, atributo = 0.5) {
+export function parametrosToque(toque, distancia, atributo = 0.5, angulo) {
   if (toque === 'chute') return parametrosChute(distancia, atributo);
   if (toque === 'passeCurto') return { velocidade: velocidadePasseRasteiro(distancia), angulo: TOQUES.passeCurto.angulo[0] };
-  const p = parametrosAereos(toque, distancia);
+  const p = parametrosAereos(toque, distancia, angulo);
   return { velocidade: p.velocidade, angulo: p.angulo };
 }
 
@@ -738,12 +753,14 @@ export function parametrosToque(toque, distancia, atributo = 0.5) {
  * @param {Ponto} p.alvo mira, m
  * @param {number} p.atributo `passe` (passes) ou `finalizacao` (chute), 0-1
  * @param {number} p.pressao 0-1 ({@link pressaoSobre})
+ * @param {number} [p.angulo] graus fixos (toque aéreo): a velocidade sai da tabela nesse ângulo e o ângulo
+ *   não recebe desvio (o desvio de ângulo ainda consome o seu sorteio, para o número de sorteios não mudar)
  * @param {Aleatorio} aleatorio
  * @returns {Execucao}
  */
-export function executarToque({ toque, origem, alvo, atributo, pressao }, aleatorio) {
+export function executarToque({ toque, origem, alvo, atributo, pressao, angulo }, aleatorio) {
   const distancia = Math.hypot(alvo.x - origem.x, alvo.y - origem.y);
-  const pretendido = parametrosToque(toque, distancia, atributo);
+  const pretendido = parametrosToque(toque, distancia, atributo, angulo);
   const sigma = desvioExecucao({ atributo, pressao, distancia });
   const nDir = aleatorio.normal();
   const nVel = aleatorio.normal();
@@ -753,6 +770,6 @@ export function executarToque({ toque, origem, alvo, atributo, pressao }, aleato
   return {
     direcao: Math.atan2(alvo.y - origem.y, alvo.x - origem.x) + sigma.direcao * nDir,
     velocidade: limitar(pretendido.velocidade * (1 + sigma.velocidade * nVel), vMin, vMax),
-    angulo: limitar(pretendido.angulo + sigma.angulo * nAng, aMin, aMax),
+    angulo: angulo ?? limitar(pretendido.angulo + sigma.angulo * nAng, aMin, aMax),
   };
 }
