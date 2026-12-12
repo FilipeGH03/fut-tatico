@@ -274,6 +274,10 @@ const PASSOS_TRAVADO = Math.round(ESPERA_TRAVADO * TEMPO.fisicaHz);
 const APERTO_MAX = 2;
 /** B34: abaixo desta velocidade (m/s) um companheiro conta como parado no caminho. */
 const VELOCIDADE_PARADO_DESVIO = 1;
+/** B38: avanço mínimo (m) rumo ao gol adversário que conta como progresso do portador. */
+const PROGRESSO_MIN = 1;
+/** B38: posse máxima (s) de um jogador de linha conduzindo, mesmo avançando: depois disso ele decide (passa). */
+const POSSE_MAX = 6;
 /** B34: a que distância (m) do próprio alvo um corpo parado conta como assentado. */
 const DIST_ASSENTADO_DESVIO = 2;
 /** B34: folga (m) da linha do campo para o ponto do desvio. */
@@ -443,6 +447,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   /** Instante (s) em que o dono atual parou com a bola (B20), ou null se ele está em movimento. */
   /** @type {number | null} */
   let inicioParado = null;
+  /** B38: menor distância (m) ao gol adversário alcançada pelo dono atual e o instante em que ela melhorou 1 m. */
+  /** @type {{ dist: number, t: number } | null} */
+  let progresso = null;
   /** Alvo de condução do dono decidido neste passo de IA (B8), ou null. */
   /** @type {{ x: number, y: number } | null} */
   let alvoConducao = null;
@@ -1081,6 +1088,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     alvoConducao = null;
     if (dono === null || pausa || fase !== 'jogo') {
       inicioParado = null;
+      progresso = null;
       return;
     }
     const a = atleta(dono);
@@ -1089,7 +1097,13 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     if (inicioParado !== null && inicioParado < inicioPosse) inicioParado = null;
     if (Math.hypot(a.corpo.vx, a.corpo.vy) >= VELOCIDADE_PARADO) inicioParado = null;
     else if (inicioParado === null) inicioParado = agora;
-    const semProgresso = inicioParado !== null && agora - inicioParado >= TEMPO_PARADO_MAX - 1e-9;
+    // B38: 'sem progresso' mede avanço rumo ao gol, não velocidade: quem conduz de lado sem ganhar PROGRESSO_MIN m em TEMPO_PARADO_MAX s também decide.
+    const golX = a.time === 'casa' ? CAMPO.comprimento : 0;
+    const distGol = Math.hypot(golX - a.corpo.x, CAMPO.largura / 2 - a.corpo.y);
+    if (progresso === null || progresso.t < inicioPosse) progresso = { dist: distGol, t: Math.max(agora, inicioPosse) };
+    else if (distGol <= progresso.dist - PROGRESSO_MIN) progresso = { dist: distGol, t: agora };
+    const semAvanco = a.funcao !== 'goleiro' && (agora - progresso.t >= TEMPO_PARADO_MAX - 1e-9 || agora - inicioPosse >= POSSE_MAX);
+    const semProgresso = semAvanco || (inicioParado !== null && agora - inicioParado >= TEMPO_PARADO_MAX - 1e-9);
     const espera = a.funcao === 'goleiro' ? TEMPO_SEGURAR_GOLEIRO : TEMPO_MIN_POSSE;
     const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
     const adversarios = atletas.filter((x) => x.time !== a.time).map(paraIA);

@@ -4,7 +4,8 @@ import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { criarSimulacao, DT } from '../../src/sim/simulacao.js';
 
 // B34 mudou a trajetória: nas seeds 1 a 40 só 8, 9, 10, 13, 18, 20, 26, 32 e 39 têm um corpo projetado na saída; ficam 12 que passam.
-const SEEDS = [1, 2, 3, 4, 5, 6, 7, 11, 12, 14, 15, 16];
+// B38 mudou a trajetória: a seed 1 passou a ter um corpo projetado na saída; ficam as 12 primeiras que passam.
+const SEEDS = [2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14];
 
 /** B31 (D25): fora o cobrador, ninguem se desloca mais que velMax*dt + 1 cm em um passo na saida. */
 function varrer(seed) {

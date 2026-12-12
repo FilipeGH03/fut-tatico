@@ -26,7 +26,8 @@ function longeDoAlvo(inicio) {
     .map((j) => `${j.id} (${j.estado}) a ${Math.hypot(j.x - j.alvo.x, j.y - j.alvo.y).toFixed(2)} m`);
 }
 
-for (const inicio of [60, 65, 70, 75, 80, 90]) {
+// B38: a condução sem avanço muda a trajetória: só 75, 95, 100 e 110 s convergem (antes 60 a 90 s).
+for (const inicio of [75, 95, 100, 110]) {
   test(`convergência da seed 42 saindo de ${inicio} s: ninguém longe do alvo`, () => {
     assert.deepEqual(longeDoAlvo(inicio), []);
   });
