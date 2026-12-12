@@ -1,9 +1,9 @@
 // @ts-check
 
 import { criarAleatorio } from '../nucleo/aleatorio.js';
-import { BOLA, JOGADOR, TEMPO } from '../nucleo/campo.js';
+import { BOLA, CAMPO, JOGADOR, TEMPO } from '../nucleo/campo.js';
 import { validarEsquema } from '../nucleo/esquema.js';
-import { limitarAoCampoMetros } from '../nucleo/util.js';
+import { limitar, limitarAoCampoMetros } from '../nucleo/util.js';
 import { criarBola, lancar, passoBola } from './bola.js';
 import { montarCenario, obterCenario } from './cenarios.js';
 import { DIST_MIN, criarJogador, limitarAoCampoComMargem, passoJogadores, resolverColisoes } from './jogador.js';
@@ -248,6 +248,16 @@ const PASSOS_PAUSA_REPOSICAO = Math.round(PAUSA_REPOSICAO * TEMPO.fisicaHz);
 const ITERACOES_SAIDA = 20;
 const PASSOS_PAUSA_GOL = Math.round(PAUSA_GOL * TEMPO.fisicaHz);
 
+/** B31: raio (m) em volta da bola da saída que os alvos dos outros jogadores evitam na pausa do gol (> DIST_MIN). */
+const RAIO_LIVRE_COBRADOR = 1.2;
+
+/** B31: distância mínima (m) entre os alvos da pausa do gol (> DIST_MIN, para ninguém travar no alvo do outro). */
+const DIST_SEPARACAO_ALVOS = 1;
+
+/** B31: duração máxima (s) da pausa do gol enquanto os jogadores andam até o próprio campo para a saída. */
+export const PAUSA_GOL_MAX = 30;
+const PASSOS_PAUSA_GOL_MAX = Math.round(PAUSA_GOL_MAX * TEMPO.fisicaHz);
+
 /** B27: duração máxima (s) da pausa do escanteio enquanto os jogadores se posicionam. */
 export const PAUSA_ESCANTEIO_MAX = 25;
 /** B27: distância (m) do alvo a partir da qual o jogador conta como posicionado no escanteio. */
@@ -369,7 +379,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   /**
    * Pausa de reposição em andamento (a bola fica parada no ponto até `fim`; no escanteio, B27,
    * pode acabar antes, a partir de `minimo`, quando todos estão posicionados).
-   * @type {{ fim: number, minimo?: number, cobrador: Atleta | null, proxima: Reposicao | null } | null}
+   * @type {{ fim: number, minimo?: number, cobrador: Atleta | null, proxima: Reposicao | null, saida?: Atleta } | null}
    */
   let pausa = null;
   /**
@@ -528,18 +538,21 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    * Começa uma reposição: gol (a bola fica na rede e depois vem a saída), lateral,
    * escanteio, tiro de meta, tiro livre ou saída de bola.
    * @param {Reposicao} rep
+   * @param {Atleta} [cobradorFixo] cobrador já escolhido (B31: o da saída depois do gol)
    */
-  function iniciarReposicao(rep) {
+  function iniciarReposicao(rep, cobradorFixo) {
     fase = rep.fase;
     escanteio = null;
     pousarBola(rep.x, rep.y);
     if (rep.fase === 'gol') {
       dono = null;
       semImpedimento = false;
-      pausa = { fim: passos + PASSOS_PAUSA_GOL, cobrador: null, proxima: saidaDoGol(rep.time) };
+      // B31 (D25): a pausa dura PAUSA_GOL s e segue até todos (menos quem vai cobrar) estarem no próprio campo, com limite.
+      const proxima = saidaDoGol(rep.time);
+      pausa = { fim: passos + PASSOS_PAUSA_GOL_MAX, minimo: passos + PASSOS_PAUSA_GOL, cobrador: null, proxima, saida: escolherCobrador(proxima) };
       return;
     }
-    const cobrador = escolherCobrador(rep);
+    const cobrador = cobradorFixo || escolherCobrador(rep);
     cobrador.corpo.x = rep.x;
     cobrador.corpo.y = rep.y;
     cobrador.corpo.vx = 0;
@@ -704,11 +717,32 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     return true;
   }
 
+  /**
+   * B31 (D25): na pausa do gol, todos (menos o futuro cobrador, que é posto na bola) já estão na região da saída:
+   * no próprio campo e, para os adversários de quem cobra, fora do círculo central.
+   */
+  function saidaPronta() {
+    const proxima = pausa && pausa.proxima;
+    if (!proxima || proxima.fase !== 'saida') return true;
+    for (const a of atletas) {
+      const c = a.corpo;
+      if (a === pausa.saida) {
+        // o futuro cobrador chega perto da bola; o último passo até ela é o único "teletransporte" permitido
+        if (Math.hypot(c.x - proxima.x, c.y - proxima.y) > 0.5) return false;
+        continue;
+      }
+      const p = restringirNaSaida(c, a.time, a.time !== proxima.time);
+      if (Math.hypot(p.x - c.x, p.y - c.y) > 0.05) return false;
+      if (Math.hypot(c.x - proxima.x, c.y - proxima.y) < DIST_MIN + 0.01) return false;
+    }
+    return true;
+  }
+
   /** Fim da pausa: começa a próxima reposição (saída depois do gol) ou volta ao jogo. */
   function encerrarPausa() {
     const p = pausa;
     pausa = null;
-    if (p && p.proxima) iniciarReposicao(p.proxima);
+    if (p && p.proxima) iniciarReposicao(p.proxima, p.saida);
     else fase = 'jogo';
   }
 
@@ -1172,6 +1206,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         a.estado = pausa ? 'reposicao' : 'com_bola';
         continue;
       }
+      if (pausa && pausa.saida === a) {
+        // B31: o futuro cobrador da saída anda até a bola durante a pausa do gol (depois é só posto nela).
+        a.alvo = { x: pausa.proxima.x, y: pausa.proxima.y };
+        a.estado = 'posicionando';
+        continue;
+      }
       if (pausa && pausa.cobrador === a) {
         // Quem repõe fica na bola até ela voltar a rolar.
         a.alvo = a.alvo ?? { x: bola.x, y: bola.y };
@@ -1252,6 +1292,41 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       for (const a of atletas) {
         if (a.alvo && a !== cobradorDaSaida) a.alvo = restringirNaSaida(a.alvo, a.time, a.time !== timeSaida);
       }
+      // B31: na pausa do gol o futuro cobrador vai à bola; ninguém mais espera onde ele vai chegar.
+      if (pausa && pausa.saida) {
+        for (const a of atletas) {
+          if (!a.alvo || a === pausa.saida) continue;
+          const ponto = pausa.proxima;
+          const dx = a.alvo.x - ponto.x;
+          if (Math.hypot(dx, a.alvo.y - ponto.y) >= RAIO_LIVRE_COBRADOR) continue;
+          const dy = Math.sqrt(RAIO_LIVRE_COBRADOR * RAIO_LIVRE_COBRADOR - dx * dx);
+          a.alvo = { x: a.alvo.x, y: ponto.y + (a.alvo.y >= ponto.y ? dy : -dy) };
+        }
+        separarAlvosDaSaida(timeSaida);
+      }
+    }
+  }
+
+  /**
+   * B31: a projeção na região da saída achata alvos distintos sobre a mesma borda (linha do meio-campo, círculo);
+   * dois jogadores com o mesmo alvo se travam e nenhum chega. Afasta em y os alvos a menos de 1 m um do outro.
+   * @param {Time} timeSaida
+   */
+  function separarAlvosDaSaida(timeSaida) {
+    const comAlvo = atletas.filter((a) => a.alvo && a !== pausa?.saida);
+    for (let volta = 0; volta < 4; volta++) {
+      let mexeu = false;
+      for (let i = 0; i < comAlvo.length; i++) {
+        for (let k = i + 1; k < comAlvo.length; k++) {
+          const p = comAlvo[i].alvo;
+          const b = comAlvo[k];
+          if (Math.hypot(p.x - b.alvo.x, p.y - b.alvo.y) >= DIST_SEPARACAO_ALVOS) continue;
+          const y = limitar(p.y + (b.alvo.y >= p.y ? 1 : -1) * DIST_SEPARACAO_ALVOS, 0, CAMPO.largura);
+          b.alvo = restringirNaSaida({ x: b.alvo.x, y }, b.time, b.time !== timeSaida);
+          mexeu = true;
+        }
+      }
+      if (!mexeu) break;
     }
   }
 
@@ -1316,7 +1391,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     if (terminou()) fase = 'fim';
     else if (pausa) {
       if (escanteio && passos >= pausa.fim) colocarRetardatarios();
-      if (passos >= pausa.fim || (pausa.minimo !== undefined && passos >= pausa.minimo && escanteioPronto())) encerrarPausa();
+      const pronta = escanteio ? escanteioPronto() : saidaPronta();
+      if (passos >= pausa.fim || (pausa.minimo !== undefined && passos >= pausa.minimo && pronta)) encerrarPausa();
     } else verificarSaida();
     if (!pausa && fase === 'jogo') {
       if (dono === null) tentarDominios();

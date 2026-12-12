@@ -70,7 +70,8 @@ test('gol: depois da pausa o outro time faz a saída de bola no centro, e o jogo
   ate(sim, 'saida', 400);
   const s = sim.estado();
   assert.equal(s.fase, 'saida');
-  assert.ok(s.t - tGol >= 2.9 && s.t - tGol < 3.2, `pausa do gol: ${s.t - tGol}`);
+  // B31: a pausa dura no mínimo 3 s e segue até todos chegarem ao próprio campo (limite de 30 s).
+  assert.ok(s.t - tGol >= 2.9 && s.t - tGol <= 30.1, `pausa do gol: ${s.t - tGol}`);
   assert.equal(s.bola.x, 52.5);
   assert.equal(s.bola.y, 34);
   assert.equal(s.posse, 'visitante');

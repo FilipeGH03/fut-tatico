@@ -84,7 +84,7 @@ test('escanteio: esquema com todos os jogadores de linha na mesma marca (todos a
   }
 });
 
-test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganhou, e a mesma seed repete tudo (seeds 7, 17 e 34, 600 s)', () => {
+test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganhou, e a mesma seed repete tudo (seeds 7 e 35, 600 s)', () => {
   const rodar = (seed) => {
     const sim = criarSimulacao({ casa: posse433(), visitante: retranca541(), cenario: 'partida', seed, duracao: 600 });
     sim.avancar(600);
@@ -96,7 +96,8 @@ test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganh
   // para o espaço) mudou a trajetória de novo: nas seeds 1 a 40 só 10 e 30 tinham escanteio (um cada). B23 (condução
   // não passa da lateral) mudou a trajetória mais uma vez: agora, nas seeds 1 a 40, 2, 11, 20, 29 e 39 (um cada).
   // B30 (D28, companheiros abrem linha de passe) mudou a trajetória outra vez: nas seeds 1 a 36 só 7, 17, 34 e 35 têm escanteio (um cada).
-  for (const seed of [7, 17, 34]) {
+  // B31 (sem teletransporte na saída depois do gol) mudou a trajetória: nas seeds 1 a 60 só 7 e 35 têm escanteio (um cada).
+  for (const seed of [7, 35]) {
     const { ev } = rodar(seed);
     ev.forEach((e, i) => {
       if (e.tipo !== 'escanteio') return;

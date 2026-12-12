@@ -292,7 +292,8 @@ test('zonas sem oscilacao (B15): seed 42, 4-3-3 x 5-4-1, bola parada no alto: de
     duracao: 300,
   });
   // B29: aos 60, 70, 80 e 100 s a nova trajetória tinha uma troca depois dos 5 s; aos 50 s não. B30: agora aos 50, 60, 80 e 110 s há troca; aos 70 s não.
-  sim.avancar(70);
+  // B31: agora aos 50, 60, 70, 110 e 120 s há troca; aos 80, 90 e 100 s não.
+  sim.avancar(80);
   const inicio = sim.estado().t;
   /** @type {Map<string, string>} */
   const ultimo = new Map();
