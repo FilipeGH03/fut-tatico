@@ -272,6 +272,12 @@ export const ESPERA_TRAVADO = 1;
 const PASSOS_TRAVADO = Math.round(ESPERA_TRAVADO * TEMPO.fisicaHz);
 /** B27: degraus de desvio no máximo. */
 const APERTO_MAX = 2;
+/** B34: abaixo desta velocidade (m/s) um companheiro conta como parado no caminho. */
+const VELOCIDADE_PARADO_DESVIO = 1;
+/** B34: a que distância (m) do próprio alvo um corpo parado conta como assentado. */
+const DIST_ASSENTADO_DESVIO = 2;
+/** B34: folga (m) da linha do campo para o ponto do desvio. */
+const MARGEM_DESVIO = 1.5;
 /** B27: degraus a mais, já no máximo, sem sair do lugar, até o jogador ir direto para o alvo. */
 const DEGRAUS_ENCALHADO = 2;
 
@@ -290,6 +296,7 @@ const TIMES = ['casa', 'visitante'];
  * @property {{ x: number, y: number } | null} alvo
  * @property {string} estado
  * @property {boolean} passagem true quando o alvo é de passagem, sem frenagem (D12: ir na bola)
+ * @property {{ x: number, y: number } | null} desvio B34: ponto de passagem para contornar um corpo parado; só o movimento usa, o `alvo` do snapshot segue o decidido
  */
 
 /**
@@ -359,6 +366,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         alvo: null,
         estado: 'posicionando',
         passagem: false,
+        desvio: null,
       });
     }
   }
@@ -1216,6 +1224,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     };
     for (const a of atletas) {
       a.passagem = false;
+      a.desvio = null;
       if (cobradorDaSaida === a) {
         // B25: o cobrador da saída fica na bola até o primeiro toque (que é o passe).
         a.alvo = { x: bola.x, y: bola.y };
@@ -1321,6 +1330,36 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         separarAlvosDaSaida(timeSaida);
       }
     }
+    // B34: no jogo todo, quem tem um corpo parado no caminho do seu alvo contorna (caminhoSemTravar, B27).
+    contornarCompanheirosParados();
+  }
+
+  /**
+   * B34: quem vai a um alvo de posicionamento, marcação ou cobertura com um corpo assentado no caminho (já
+   * no próprio alvo e quase parado) contorna esse corpo em vez de empurrá-lo ou ficar preso atrás (mesmo
+   * desvio do escanteio, B27). O desvio (`a.desvio`) só guia o movimento, sem frear; o `alvo` do snapshot não muda. Vale para quem não tem tarefa na bola nem
+   * na reposição. Os assentados são medidos antes de qualquer desvio, com os alvos originais: assim o
+   * conjunto não oscila de um passo de IA para o outro.
+   */
+  function contornarCompanheirosParados() {
+    // Na saída de bola (D25) o alvo é restrito à região da saída e o corpo é projetado nela: sem desvio.
+    const timeSaida = timeDaSaida();
+    if (timeSaida !== null) return;
+    const parados = atletas
+      .filter((o) => o.alvo && Math.hypot(o.corpo.vx, o.corpo.vy) < VELOCIDADE_PARADO_DESVIO && Math.hypot(o.corpo.x - o.alvo.x, o.corpo.y - o.alvo.y) < DIST_ASSENTADO_DESVIO)
+      .map((o) => ({ id: o.id, x: o.corpo.x, y: o.corpo.y }));
+    if (parados.length === 0) return;
+    for (const a of atletas) {
+      if (!a.alvo || a.passagem || a.funcao === 'goleiro') continue;
+      if (a.estado !== 'posicionando' && a.estado !== 'marcando' && a.estado !== 'cobrindo' && a.estado !== 'transicao') continue;
+      if (escanteio && escanteio.alvos.has(a.id)) continue;
+      const caminho = caminhoSemTravar({ x: a.corpo.x, y: a.corpo.y }, a.alvo, parados.filter((o) => o.id !== a.id));
+      if (!caminho.desvio) continue;
+      // Dentro do campo (com folga): o desvio sem frenagem passa direto pelo ponto e não pode levar ninguém além da linha.
+      const ponto = { x: limitar(caminho.x, MARGEM_DESVIO, CAMPO.comprimento - MARGEM_DESVIO), y: limitar(caminho.y, MARGEM_DESVIO, CAMPO.largura - MARGEM_DESVIO) };
+      // Na saída de bola (D25) o ponto também fica na região permitida a quem não cobra.
+      a.desvio = timeSaida === null ? ponto : restringirNaSaida(ponto, a.time, a.time !== timeSaida);
+    }
   }
 
   /**
@@ -1388,7 +1427,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     const conterPortador = portador
       ? () => conterComBola(portador.corpo, portador.funcao === 'goleiro' ? MARGEM_COM_BOLA : MARGEM_PORTADOR_LINHA)
       : undefined;
-    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem), conterPortador);
+    // B34: o desvio não corta caminho sem frear na saída de bola (D25): lá o corpo é projetado na região permitida.
+    const semFreio = timeDaSaida() === null;
+    passoJogadores(corpos, atletas.map((a) => a.desvio ?? a.alvo), DT, atletas.map((a) => a.passagem || (semFreio && a.desvio !== null)), conterPortador);
     forcarPosicaoDaSaida();
     if (pausa) {
       // Reposição ou gol: a bola espera parada no ponto.

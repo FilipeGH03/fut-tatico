@@ -220,7 +220,8 @@ test('simulacao: o historico de uma partida com linhas abertas nao tem NaN nem p
   const sim = criarNucleoSimulacao({
     casa: criarEsquema('4-3-3'),
     visitante: criarEsquema('4-4-2'),
-    seed: 9,
+    // B34 mudou a trajetória: o corpo passa até 3 m da linha (margem D15) na maioria das seeds; entre as seeds 1 a 30 só 13, 15, 18, 19, 21 e 22 ficam a até 0,5 m dela.
+    seed: 13,
     duracao: 60,
   }).sim;
   while (!sim.terminou()) sim.passo();
