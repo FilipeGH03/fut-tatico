@@ -1,6 +1,6 @@
 // @ts-check
 
-import { validarEsquema } from './esquema.js';
+import { validarEsquema, normalizarEsquema } from './esquema.js';
 
 /**
  * Persistência de esquemas com storage injetado (mesma forma do localStorage:
@@ -92,7 +92,7 @@ export function carregarEsquema(storage, nome) {
   const dados = lerTudo(storage);
   if (!Object.prototype.hasOwnProperty.call(dados, nome)) return null;
   const e = dados[nome];
-  return validarEsquema(e).ok ? e : null;
+  return validarEsquema(e).ok ? normalizarEsquema(e) : null;
 }
 
 /**
@@ -134,5 +134,5 @@ export function importarTexto(texto) {
   }
   const v = validarEsquema(dados);
   if (!v.ok) return { ok: false, erros: v.erros };
-  return { ok: true, erros: [], esquema: dados };
+  return { ok: true, erros: [], esquema: normalizarEsquema(dados) };
 }

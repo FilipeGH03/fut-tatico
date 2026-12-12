@@ -17,7 +17,8 @@ import { limitar01 } from '../nucleo/util.js';
 /** @typedef {keyof import('../nucleo/esquema.js').TimeEsquema} CampoTime */
 
 /**
- * Os quatro parâmetros do time, na ordem do painel.
+ * Os parâmetros do time, na ordem do painel (os quatro do contrato 1.1 e a
+ * progressão, D40).
  * @type {ReadonlyArray<{ campo: CampoTime, rotulo: string, dica: string }>}
  */
 export const PARAMETROS_TIME = Object.freeze([
@@ -25,6 +26,7 @@ export const PARAMETROS_TIME = Object.freeze([
   { campo: 'compactacao', rotulo: 'Compactação', dica: 'Quanto o bloco se aproxima da bola.' },
   { campo: 'largura', rotulo: 'Largura', dica: 'Quanto o time se abre pelos lados.' },
   { campo: 'pressao', rotulo: 'Pressão', dica: 'Quão cedo o time vai buscar a bola.' },
+  { campo: 'progressao', rotulo: 'Progressão', dica: 'Quanto o time arrisca para frente, mesmo quando não é a melhor opção (0 = joga como hoje; 100% = arrisca mais para frente).' },
 ]);
 
 /** Passo dos controles (0-1). */
