@@ -64,6 +64,7 @@ import { limitar01 } from './util.js';
  * @property {number} compactacao
  * @property {number} largura
  * @property {number} pressao
+ * @property {number} [progressao] 0-1 (D40); ausente em esquema antigo vale 0
  */
 
 /**
@@ -290,9 +291,21 @@ export function criarEsquema(formacao, nome) {
     versao: 1,
     nome: nome ?? formacao,
     formacao,
-    time: { alturaLinha: 0.5, compactacao: 0.5, largura: 0.5, pressao: 0.5 },
+    time: { alturaLinha: 0.5, compactacao: 0.5, largura: 0.5, pressao: 0.5, progressao: 0 },
     jogadores,
   };
+}
+
+/**
+ * D40: esquema salvo ou importado sem `time.progressao` ganha 0. Devolve cópia
+ * (não altera o recebido); esquema que já tem o campo volta igual. Chame depois
+ * de validarEsquema.
+ * @param {any} e
+ * @returns {any}
+ */
+export function normalizarEsquema(e) {
+  if (!ehObjeto(e) || !ehObjeto(e.time) || e.time.progressao !== undefined) return e;
+  return { ...e, time: { ...e.time, progressao: 0 } };
 }
 
 /** @param {unknown} v */
@@ -347,6 +360,10 @@ export function validarEsquema(e) {
       if (!emFaixa(esq.time[campo], 0, 1)) {
         erros.push(`Time: "${campo}" deve estar entre 0 e 1.`);
       }
+    }
+    // D40: progressao é opcional (ausente vale 0); quando existe, fica em 0-1.
+    if (esq.time.progressao !== undefined && !emFaixa(esq.time.progressao, 0, 1)) {
+      erros.push('Time: "progressao" deve estar entre 0 e 1.');
     }
   } else {
     erros.push('Time: faltam os parâmetros do time.');

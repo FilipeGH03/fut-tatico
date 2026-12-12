@@ -20,7 +20,8 @@ const storageQuebrado = {
 
 test('os quatro parâmetros do time são os do contrato, na ordem do painel', () => {
   assert.deepEqual(PARAMETROS_TIME.map((p) => p.campo), ['alturaLinha', 'compactacao', 'largura', 'pressao']);
-  assert.deepEqual(Object.keys(criarEsquema('4-3-3').time), PARAMETROS_TIME.map((p) => p.campo));
+  // D40: o contrato tem também progressao (0-1), ainda sem controle no painel.
+  assert.deepEqual(Object.keys(criarEsquema('4-3-3').time), [...PARAMETROS_TIME.map((p) => p.campo), 'progressao']);
   assert.ok(PARAMETROS_TIME.every((p) => p.rotulo && p.dica));
   assert.ok(ehCampoTime('largura') && !ehCampoTime('velMax') && !ehCampoTime(undefined));
 });

@@ -100,7 +100,7 @@ test('mexer num slider muda só aquele parâmetro e o esquema continua válido',
     controle(raiz, campo).value = v;
     controle(raiz, campo).disparar('input');
   }
-  assert.deepEqual(estado().esquema.time, { alturaLinha: 0.3, compactacao: 0.85, largura: 1, pressao: 0 });
+  assert.deepEqual(estado().esquema.time, { alturaLinha: 0.3, compactacao: 0.85, largura: 1, pressao: 0, progressao: 0 });
   assert.deepEqual(validarEsquema(estado().esquema), { ok: true, erros: [] });
 });
 
