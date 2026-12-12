@@ -4,7 +4,7 @@ import { criarAleatorio } from '../nucleo/aleatorio.js';
 import { BOLA, CAMPO, JOGADOR, TEMPO } from '../nucleo/campo.js';
 import { validarEsquema } from '../nucleo/esquema.js';
 import { limitar, limitarAoCampoMetros } from '../nucleo/util.js';
-import { criarBola, lancar, passoBola } from './bola.js';
+import { criarBola, lancar, noChao, passoBola } from './bola.js';
 import { montarCenario, obterCenario } from './cenarios.js';
 import { DIST_MIN, criarJogador, limitarAoCampoComMargem, passoJogadores, resolverColisoes } from './jogador.js';
 import {
@@ -94,6 +94,8 @@ import {
  * entre tentativas. O destinatário de um passe rolando (D24) tenta a cada passo de
  * física, com a velocidade da bola pesando menos; se a bola sai do raio sem ser dominada,
  * ela espirra e para a 1–3 m dele (sorteio com seed), sem dono, e o passe fecha `errado`.
+ * B32: só a bola rasteira espirra; bola alta que escapa do domínio segue a física (sem zerar a altura),
+ * e o passe fecha `errado`.
  * O desarme gera `desarme` e `recuperacao`; bola solta ou passe
  * interceptado dominado pelo outro time gera `recuperacao`.
  *
@@ -881,8 +883,22 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     }
     // Ninguém dominou e a bola já saiu do raio do destinatário que tentou: erro dele.
     if (receptor && tentativasReceptor > 0 && Math.hypot(receptor.corpo.x - bola.x, receptor.corpo.y - bola.y) > JOGADOR.raioControle) {
-      espirrarBola(receptor);
+      if (noChao(bola)) espirrarBola(receptor);
+      else errarDominioNoAr(receptor);
     }
+  }
+
+  /**
+   * B32 (D24): o destinatário não dominou uma bola alta (fora do chão) e ela saiu do raio dele.
+   * Só o passe fecha como `errado` e a marca de tentativa dele zera; a bola não muda de estado
+   * e segue a física (sem espirro, sem zerar a altura). Ela cai ou quica e vira disputa comum.
+   * @param {Atleta} a
+   */
+  function errarDominioNoAr(a) {
+    if (passePendente) passePendente.resultado = 'errado';
+    passePendente = null;
+    tentativasReceptor = 0;
+    proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
   }
 
   /**

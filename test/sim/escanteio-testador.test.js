@@ -97,7 +97,8 @@ test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganh
   // não passa da lateral) mudou a trajetória mais uma vez: agora, nas seeds 1 a 40, 2, 11, 20, 29 e 39 (um cada).
   // B30 (D28, companheiros abrem linha de passe) mudou a trajetória outra vez: nas seeds 1 a 36 só 7, 17, 34 e 35 têm escanteio (um cada).
   // B31 (sem teletransporte na saída depois do gol) mudou a trajetória: nas seeds 1 a 60 só 7 e 35 têm escanteio (um cada).
-  for (const seed of [7, 35]) {
+  // B32 (espirro só com bola rasteira, D24) mudou a trajetória: nas seeds 1 a 40 agora só 20, 28 e 35 têm escanteio (um cada).
+  for (const seed of [20, 28, 35]) {
     const { ev } = rodar(seed);
     ev.forEach((e, i) => {
       if (e.tipo !== 'escanteio') return;
