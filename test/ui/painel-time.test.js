@@ -64,7 +64,7 @@ function montar() {
 test('o painel tem um slider de 0 a 1 para altura, compactação, largura e pressão, rotulado', () => {
   const { raiz } = montar();
   const rotulos = [...raiz.todos()].filter((e) => e.tagName === 'label').map((l) => l.textContent);
-  assert.deepEqual(rotulos, ['Altura da linha', 'Compactação', 'Largura', 'Pressão']);
+  assert.deepEqual(rotulos, ['Altura da linha', 'Compactação', 'Largura', 'Pressão', 'Progressão']);
   for (const { campo } of PARAMETROS_TIME) {
     const c = controle(raiz, campo);
     assert.ok(c, campo);
@@ -109,4 +109,22 @@ test('valor fora da faixa chega limitado a 0-1', () => {
   controle(raiz, 'largura').value = '3';
   controle(raiz, 'largura').disparar('input');
   assert.equal(estado().esquema.time.largura, 1);
+});
+
+test('progressão (D40): slider de 0 a 100% que começa em 0% num esquema novo e abre em 0% num esquema antigo', () => {
+  const { raiz, estado, trocar } = montar();
+  const c = controle(raiz, 'progressao');
+  assert.ok(c, 'controle progressao');
+  assert.equal(c.attrs.min, '0');
+  assert.equal(c.attrs.max, '1');
+  assert.equal(c.value, '0');
+  assert.equal(saida(raiz, 'progressao').textContent, '0%');
+  c.value = '0.75';
+  c.disparar('input');
+  assert.equal(estado().esquema.time.progressao, 0.75);
+  assert.equal(saida(raiz, 'progressao').textContent, '75%');
+  const { progressao, ...semCampo } = estado().esquema.time;
+  trocar({ ...estado().esquema, time: semCampo });
+  assert.equal(controle(raiz, 'progressao').value, '0');
+  assert.equal(saida(raiz, 'progressao').textContent, '0%');
 });

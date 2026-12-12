@@ -19,9 +19,9 @@ const storageQuebrado = {
 };
 
 test('os quatro parâmetros do time são os do contrato, na ordem do painel', () => {
-  assert.deepEqual(PARAMETROS_TIME.map((p) => p.campo), ['alturaLinha', 'compactacao', 'largura', 'pressao']);
-  // D40: o contrato tem também progressao (0-1), ainda sem controle no painel.
-  assert.deepEqual(Object.keys(criarEsquema('4-3-3').time), [...PARAMETROS_TIME.map((p) => p.campo), 'progressao']);
+  assert.deepEqual(PARAMETROS_TIME.map((p) => p.campo), ['alturaLinha', 'compactacao', 'largura', 'pressao', 'progressao']);
+  // D40: o painel traz os cinco campos de time do contrato, na ordem do esquema.
+  assert.deepEqual(Object.keys(criarEsquema('4-3-3').time), PARAMETROS_TIME.map((p) => p.campo));
   assert.ok(PARAMETROS_TIME.every((p) => p.rotulo && p.dica));
   assert.ok(ehCampoTime('largura') && !ehCampoTime('velMax') && !ehCampoTime(undefined));
 });
@@ -59,7 +59,7 @@ test('comParametroTime: qualquer sequência de valores mantém o esquema válido
   const alea = criarAleatorio(7);
   let e = criarEsquema('3-5-2');
   for (let i = 0; i < 300; i++) {
-    const campo = PARAMETROS_TIME[Math.floor(alea.proximo() * 4)].campo;
+    const campo = PARAMETROS_TIME[Math.floor(alea.proximo() * PARAMETROS_TIME.length)].campo;
     e = comParametroTime(e, campo, alea.entre(-1, 2));
     assert.ok(e.time[campo] >= 0 && e.time[campo] <= 1);
   }
