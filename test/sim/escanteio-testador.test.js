@@ -84,7 +84,7 @@ test('escanteio: esquema com todos os jogadores de linha na mesma marca (todos a
   }
 });
 
-test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganhou, e a mesma seed repete tudo (seeds 2, 11 e 20, 600 s)', () => {
+test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganhou, e a mesma seed repete tudo (seeds 7, 17 e 34, 600 s)', () => {
   const rodar = (seed) => {
     const sim = criarSimulacao({ casa: posse433(), visitante: retranca541(), cenario: 'partida', seed, duracao: 600 });
     sim.avancar(600);
@@ -95,7 +95,8 @@ test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganh
   // linha da bola) zerou os de 2 e 4; entram 6 (escanteio até a D32), 3 e 7 (um cada com a D32). B29 (D28, condução
   // para o espaço) mudou a trajetória de novo: nas seeds 1 a 40 só 10 e 30 tinham escanteio (um cada). B23 (condução
   // não passa da lateral) mudou a trajetória mais uma vez: agora, nas seeds 1 a 40, 2, 11, 20, 29 e 39 (um cada).
-  for (const seed of [2, 11, 20]) {
+  // B30 (D28, companheiros abrem linha de passe) mudou a trajetória outra vez: nas seeds 1 a 36 só 7, 17, 34 e 35 têm escanteio (um cada).
+  for (const seed of [7, 17, 34]) {
     const { ev } = rodar(seed);
     ev.forEach((e, i) => {
       if (e.tipo !== 'escanteio') return;
@@ -107,7 +108,7 @@ test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganh
     });
   }
   assert.ok(total >= 2, `escanteios na partida: ${total}`);
-  assert.deepEqual(rodar(2), rodar(2));
+  assert.deepEqual(rodar(7), rodar(7));
 });
 
 test('escanteio: o campo escanteio do esquema segue valendo no jogo (funcaoEscanteio) e o goleiro nunca vai à área', () => {

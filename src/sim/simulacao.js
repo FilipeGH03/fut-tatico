@@ -37,6 +37,7 @@ import {
   executarCruzamentoEscanteio,
   naAreaAtacada,
 } from './ia/escanteio.js';
+import { abrirLinhasDePasse } from './ia/linha-passe.js';
 import { ordensDefensivas } from './ia/marcacao.js';
 import {
   alvoAtrasDaBola,
@@ -45,6 +46,7 @@ import {
   criarMemoriaFases,
   faseDoTime,
   jogadoresDeSaida,
+  linhaDefensiva,
 } from './ia/posicionamento.js';
 import {
   PAUSA_GOL,
@@ -103,6 +105,10 @@ import {
  * gerador com seed e é registrado (`registrarPasse`, `registrarChute`). Enquanto
  * o passe rola, quem vai na bola pelo time do passe é o destinatário, no modo sem
  * frenagem (D12).
+ *
+ * Linha de passe (B30, D28, `ia/linha-passe.js`): com a bola em jogo e o time em ataque, até 3 companheiros
+ * mais próximos do portador (fora da linha defensiva e sem o goleiro) cuja linha até o alvo de posicionamento
+ * passa a menos de 2 m de um adversário vão para um ponto de linha livre a até 10 m desse alvo.
  *
  * Goleiro (B9, `ia/goleiro.js`): fica na linha entre a bola e o centro do próprio
  * gol, dentro da grande área, e com um chute adversário indo ao gol corre ao ponto
@@ -389,6 +395,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   /** D31: quem fica à frente da bola para a saída quando o time defende (fixo: depende só do esquema). */
   /** @type {Record<Time, Set<number>>} */
   const deSaida = { casa: jogadoresDeSaida(esquemas.casa), visitante: jogadoresDeSaida(esquemas.visitante) };
+  /** B30: quem forma a linha defensiva de cada time (não sai dela para abrir linha de passe; fixo: depende só do esquema). */
+  /** @type {Record<Time, Set<number>>} */
+  const linhasDefensivas = { casa: linhaDefensiva(esquemas.casa), visitante: linhaDefensiva(esquemas.visitante) };
+  /** B30: ponto de linha de passe que cada companheiro do portador tinha na última decisão, por id do esquema (histerese de abrirLinhasDePasse). */
+  /** @type {Map<number, import('../nucleo/esquema.js').Ponto>} */
+  let linhasAnteriores = new Map();
   /** B15: quem cada marcador tinha por zona na última decisão (histerese de ordensDefensivas), por time. */
   /** @type {Record<Time, Map<number, number>>} */
   const zonasAnteriores = { casa: new Map(), visitante: new Map() };
@@ -1085,6 +1097,37 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     return true;
   }
 
+  /**
+   * B30 (D28): para onde vão os companheiros do portador que abrem linha de passe (até 3 mais próximos, fora da
+   * linha defensiva e sem o goleiro): ponto de linha livre a até 10 m do alvo de posicionamento (`ia/linha-passe.js`).
+   * Só vale com a bola em jogo (sem pausa) e o time do portador em ataque; senão devolve um mapa vazio.
+   * @param {Record<Time, 'ataque' | 'defesa' | 'transicao'>} fases
+   * @param {Record<Time, Map<number, import('../nucleo/esquema.js').Ponto>>} alvos alvos de posicionamento de cada time
+   * @returns {Map<string, import('../nucleo/esquema.js').Ponto>} id do atleta → ponto (m)
+   */
+  function abrirLinhasDoPortador(fases, alvos) {
+    /** @type {Map<string, import('../nucleo/esquema.js').Ponto>} */
+    const abertas = new Map();
+    const anteriores = linhasAnteriores;
+    linhasAnteriores = new Map();
+    if (dono === null || pausa || fase !== 'jogo') return abertas;
+    const portador = atleta(dono);
+    if (fases[portador.time] !== 'ataque') return abertas;
+    const pontos = abrirLinhasDePasse({
+      portador: { x: portador.corpo.x, y: portador.corpo.y },
+      companheiros: atletas
+        .filter((a) => a.time === portador.time && a !== portador)
+        .map((a) => ({ num: a.num, funcao: a.funcao, x: a.corpo.x, y: a.corpo.y })),
+      adversarios: atletas.filter((a) => a.time !== portador.time).map((a) => ({ x: a.corpo.x, y: a.corpo.y })),
+      linhaDefensiva: linhasDefensivas[portador.time],
+      alvos: alvos[portador.time],
+      anteriores,
+    });
+    linhasAnteriores = pontos;
+    for (const [num, p] of pontos) abertas.set(`${portador.time}-${num}`, p);
+    return abertas;
+  }
+
   /** IA de posicionamento: cada jogador vai para o alvo da fase do time. */
   function decidirAlvos() {
     const t = passos / TEMPO.fisicaHz;
@@ -1115,6 +1158,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       if (receptor.id !== passePendente.de) perseguidores[receptor.time] = receptor.id;
     }
     perseguidoresAnteriores = { casa: perseguidores.casa, visitante: perseguidores.visitante };
+    // B30 (D28): com a bola em jogo e o time em ataque, os companheiros mais próximos do portador abrem linha de passe.
+    const linhasAbertas = abrirLinhasDoPortador(fases, alvos);
     const ordens = {
       casa: ordensDoTime('casa', alvos.casa, perseguidores),
       visitante: ordensDoTime('visitante', alvos.visitante, perseguidores),
@@ -1193,7 +1238,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         a.passagem = ordem.passagem;
         continue;
       }
-      const alvo = /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
+      const alvo = linhasAbertas.get(a.id) ?? /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
       a.alvo = { x: alvo.x, y: alvo.y };
       a.estado = a.id === dono ? 'com_bola' : fases[a.time] === 'transicao' ? 'transicao' : 'posicionando';
     }

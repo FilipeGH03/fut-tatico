@@ -10,6 +10,7 @@ import {
 } from '../../src/sim/ia/posicionamento.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import { restringirNaSaida } from '../../src/sim/regras.js';
+import { RAIO_BUSCA } from '../../src/sim/ia/linha-passe.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
@@ -83,9 +84,11 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
         if (j.time !== lado || j.funcao === 'goleiro' || ['reposicao', 'com_bola', 'disputando', 'marcando', 'pressionando', 'cobrindo'].includes(j.estado)) continue;
         // O alvo foi decidido com a bola de até 0,1 s atrás: tolera o deslize de 1 tick.
         // D25: até o primeiro toque da saída de bola o alvo de cada fase é recolocado no próprio campo (e, para quem não cobra, fora do círculo central).
+        // B30 (D28): com a bola no próprio time (fase de ataque) quem abre linha de passe vai a até RAIO_BUSCA m do alvo de ataque.
+        const folga = s.bola.dono !== null && s.bola.dono.startsWith(`${lado}-`) ? RAIO_BUSCA : 0;
         const perto = opcoes.some((o) => {
           const p = o.get(j.num);
-          return [p, restringirNaSaida(p, lado, false), restringirNaSaida(p, lado, true)].some((q) => Math.hypot(q.x - j.alvo.x, q.y - j.alvo.y) < 3);
+          return [p, restringirNaSaida(p, lado, false), restringirNaSaida(p, lado, true)].some((q) => Math.hypot(q.x - j.alvo.x, q.y - j.alvo.y) < 3 + folga);
         });
         assert.ok(perto, `${j.id} t=${s.t} alvo ${j.alvo.x},${j.alvo.y} nao bate com nenhuma fase`);
         conferidos++;
