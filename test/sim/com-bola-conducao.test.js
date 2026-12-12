@@ -156,9 +156,9 @@ test('simulacao: o goleiro com a bola continua segurando (so o jogador de linha 
   assert.ok(Math.hypot(j.vx, j.vy) < VELOCIDADE_PARADO, `goleiro andou a ${Math.hypot(j.vx, j.vy)} m/s`);
 });
 
-// ------------------------------------------------------------------ prova: 12 seeds x 300 s
+// ------------------------------------------------------------------ prova: 36 seeds x 300 s (D37, D42)
 
-/** Tempo (s) médio por partida com o portador de linha parado (< VELOCIDADE_PARADO) com a bola em jogo, depois de {@link TEMPO_MIN_POSSE} s de posse. */
+/** Tempo (s) por partida (média das seeds) com o portador de linha parado (< VELOCIDADE_PARADO) com a bola em jogo, depois de {@link TEMPO_MIN_POSSE} s de posse. */
 function medirParado(seeds, duracao) {
   let parado = 0;
   let paradoGeral = 0;
@@ -182,23 +182,20 @@ function medirParado(seeds, duracao) {
 }
 
 /**
- * Base medida antes da B29 (commit 6a4cb28, mesmo método, mesmas 12 seeds, 4-3-3 posse x 4-4-2 pressão alta, 300 s):
- * - jogador de linha parado com a bola depois de 0,3 s de posse: 0,192 s por partida (2,3 s nas 12);
- * - todo portador parado, goleiro e arranque do repouso incluídos: 2,042 s por partida.
- * O goleiro segura a bola de propósito (B9) e quem recebe ou repõe a bola parado leva ~0,15 s para passar de 0,5 m/s
- * (aceleração de 3,5 m/s²): esses dois pedaços não são decisão de ficar parado e ficam fora da prova de "cai pela metade".
+ * Base remedida nas seeds 1 a 36 antes da B29 (commit 6a4cb28, 4-3-3 posse x 4-4-2 pressão alta, 300 s, mesmo método):
+ * - jogador de linha parado com a bola depois de 0,3 s de posse: 0,2833 s por partida;
+ * - todo portador parado, goleiro e arranque do repouso incluídos: 2,0944 s por partida.
+ * O goleiro segura a bola de propósito (B9) e quem recebe ou repõe a bola parado leva ~0,15 s para passar de 0,5 m/s:
+ * esses dois pedaços ficam fora da prova do jogador de linha.
  */
-const BASE_PARADO_LINHA = 0.192;
-const BASE_PARADO_GERAL = 2.042;
+const BASE_PARADO_LINHA = 0.2833;
+const BASE_PARADO_GERAL = 2.0944;
+/** D42: a meta da B23 é 0,70 da base (a D37 pedia a metade). */
+const FATOR_META_LINHA = 0.7;
 
-// B30: nas 12 seeds a medida é de poucas dezenas de amostras de 0,1 s e oscila de 0,08 a 0,33 s sem tendência; a D37 (11/12) manda
-// reescrever a prova somando as seeds 1 a 36 e desfazer o piso de 3/4 da base da B23. Com a B30 a soma de 36 seeds dá 0,286 s por partida
-// (HEAD sem a B30: 0,178 s; base sem a B29: 0,283 s) e o tempo parado total 1,64 s (base 2,09 s). Pendente da reescrita da D37 (frente B, B23).
-test('prova (12 seeds x 300 s): o tempo medio parado com a bola cai pela metade em relacao a base, e o total nao piora', { skip: 'D37: prova de 12 seeds invalida; pendente da reescrita com 36 seeds (B23)' }, () => {
-  const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+test('prova (36 seeds x 300 s): o tempo parado do jogador de linha com a bola fica em ate 0,70 da base, e o total nao piora', () => {
+  const seeds = Array.from({ length: 36 }, (_, i) => i + 1);
   const { parado, paradoGeral } = medirParado(seeds, 300);
-  // B23 (condução contida na lateral) mudou a trajetória das 12 seeds e o número, que é de poucas dezenas de amostras de
-  // 0,1 s, oscila entre 0,08 e 0,33 s conforme a margem de contenção: o piso passou de base/2 para 3/4 da base (0,133 s, -31%).
-  assert.ok(parado <= (BASE_PARADO_LINHA * 3) / 4, `parado (linha, depois de 0,3 s) ${parado.toFixed(3)} s por partida, base ${BASE_PARADO_LINHA}`);
-  assert.ok(paradoGeral < BASE_PARADO_GERAL, `parado (geral) ${paradoGeral.toFixed(3)} s por partida, base ${BASE_PARADO_GERAL}`);
+  assert.ok(parado <= BASE_PARADO_LINHA * FATOR_META_LINHA, `parado (linha, depois de 0,3 s) ${parado.toFixed(4)} s por partida, base ${BASE_PARADO_LINHA}, teto ${(BASE_PARADO_LINHA * FATOR_META_LINHA).toFixed(4)}`);
+  assert.ok(paradoGeral <= BASE_PARADO_GERAL, `parado (geral) ${paradoGeral.toFixed(4)} s por partida, base ${BASE_PARADO_GERAL}`);
 });
