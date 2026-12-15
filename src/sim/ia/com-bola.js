@@ -5,6 +5,7 @@ import { distanciaParadaBola, tempoBola, tempoChegada } from '../../nucleo/cinem
 import { limitar, limitar01, limitarAoCampoMetros } from '../../nucleo/util.js';
 import { ARRASTO_K as K, criarBola, lancar, passoBola } from '../bola.js';
 import { estaImpedido, xAtaque } from '../regras.js';
+import { ANTECIPACAO_PROFUNDIDADE, pontoAdiantado } from './quebra-linha.js';
 
 /**
  * IA com a bola (B8): passe por pontuação, condução e chute. Funções puras: quem
@@ -72,6 +73,9 @@ import { estaImpedido, xAtaque } from '../regras.js';
  *   passa para o melhor companheiro mesmo abaixo do limiar (chute perto do gol continua valendo)
  * @property {boolean} [passeObrigatorio] saída de bola (B16): o primeiro toque é um passe para o melhor
  *   companheiro, sem chute nem condução (como o goleiro)
+ * @property {{ id: string, destino: Ponto }} [corrida] B41 (D39): o companheiro que corre para quebrar a linha de
+ *   impedimento e o ponto de trás da linha para onde ele corre; o passe para ele mira o ponto adiante da corrida
+ *   ({@link miraEmProfundidade}) e ganha {@link BONUS_PROFUNDIDADE}
  *
  * @typedef {object} OpcaoPasse
  * @property {string} para id do companheiro
@@ -153,6 +157,10 @@ export const ESCALA_RISCO = 0.25;
 export const AMOSTRAS_LINHA = 10;
 /** Antecipação máxima (s) do movimento do companheiro na mira do passe. */
 export const ANTECIPACAO_MAX = 1;
+/** Pontos a mais no passe em profundidade para quem corre para quebrar a linha de impedimento (B41, D39). */
+export const BONUS_PROFUNDIDADE = 0;
+/** Quantas vezes a mira do passe em profundidade refaz a conta do tempo da bola (B41). */
+export const ITERACOES_PROFUNDIDADE = 3;
 /** Velocidade (m/s) com que o passe rasteiro deve chegar ao companheiro. */
 export const VELOCIDADE_CHEGADA = 5;
 
@@ -455,22 +463,47 @@ export function faltaPerseguidor(toque, origem, alvo, receptor) {
 }
 
 /**
+ * Mira do passe em profundidade (B41, D39): o ponto adiante da corrida de quem quebra a linha, onde ele estará
+ * quando a bola chegar. O tempo da bola depende da própria mira, então a conta repete {@link ITERACOES_PROFUNDIDADE}
+ * vezes; a antecipação vai até {@link ANTECIPACAO_PROFUNDIDADE} s (a do passe comum é {@link ANTECIPACAO_MAX}).
+ * @param {Time} time
+ * @param {Ponto} origem
+ * @param {JogadorIA} corredor
+ * @param {Ponto} destino ponto de trás da linha para onde ele corre
+ * @returns {Ponto}
+ */
+export function miraEmProfundidade(time, origem, corredor, destino) {
+  /** @type {Ponto} */
+  let alvo = { x: corredor.x, y: corredor.y };
+  for (let k = 0; k < ITERACOES_PROFUNDIDADE; k++) {
+    const t = Math.min(tempoDoToque(escolherToque(time, origem, alvo), origem, alvo), ANTECIPACAO_PROFUNDIDADE);
+    alvo = limitarAoCampoMetros(pontoAdiantado(corredor, destino, t));
+  }
+  return alvo;
+}
+
+/**
  * Pontuação de passe para cada companheiro não impedido (IDEIA 4.4), da maior
  * para a menor (empate: a ordem dos companheiros). A mira antecipa o movimento
- * do companheiro pelo tempo da bola (até {@link ANTECIPACAO_MAX} s).
+ * do companheiro pelo tempo da bola (até {@link ANTECIPACAO_MAX} s); a de quem corre para quebrar
+ * a linha de impedimento ({@link EntradaComBola.corrida}) vai ao ponto adiante da corrida
+ * ({@link miraEmProfundidade}) e ganha {@link BONUS_PROFUNDIDADE}.
  * @param {EntradaComBola} entrada
  * @returns {OpcaoPasse[]}
  */
-export function pontuarPasses({ time, portador, esquema, companheiros, adversarios }) {
+export function pontuarPasses({ time, portador, esquema, companheiros, adversarios, corrida }) {
   const origem = { x: portador.x, y: portador.y };
   /** @type {OpcaoPasse[]} */
   const opcoes = [];
   for (const c of companheiros) {
     if (c.id === portador.id) continue;
     if (estaImpedido(time, origem, c, adversarios)) continue;
-    // Mira: onde o companheiro estará quando a bola chegar (uma iteração basta).
+    const correndo = corrida && corrida.id === c.id ? corrida : null;
+    // Mira: onde o companheiro estará quando a bola chegar (uma iteração basta; na corrida em profundidade, várias).
     const t = Math.min(tempoDoToque(escolherToque(time, origem, c), origem, c), ANTECIPACAO_MAX);
-    const alvo = limitarAoCampoMetros({ x: c.x + c.vx * t, y: c.y + c.vy * t });
+    const alvo = correndo
+      ? miraEmProfundidade(time, origem, c, correndo.destino)
+      : limitarAoCampoMetros({ x: c.x + c.vx * t, y: c.y + c.vy * t });
     const toque = escolherToque(time, origem, alvo);
     const distancia = Math.hypot(alvo.x - origem.x, alvo.y - origem.y);
     const seta = esquema.passes.find((p) => p.para === c.num);
@@ -483,7 +516,8 @@ export function pontuarPasses({ time, portador, esquema, companheiros, adversari
       BASE_PASSE +
       PESO_SETA * (seta ? seta.peso : 0) +
       PESO_ESTILO * estilo +
-      PESO_PROGRESSAO * progressao -
+      PESO_PROGRESSAO * progressao +
+      (correndo ? BONUS_PROFUNDIDADE : 0) -
       (toque === 'cruzamento' ? PESO_RISCO_CRUZAMENTO : PESO_RISCO) * risco +
       (toque === 'cruzamento' ? BONUS_CRUZAMENTO : 0) -
       PESO_DISTANCIA * Math.max(0, distancia - DIST_IDEAL[toque]) -

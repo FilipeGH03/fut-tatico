@@ -41,6 +41,7 @@ import {
   quedaPretendida,
 } from './ia/escanteio.js';
 import { atacarAreaPeloLado } from './ia/ataque-area.js';
+import { corridaAcabou, escolherCorredor } from './ia/quebra-linha.js';
 import { abrirLinhasDePasse } from './ia/linha-passe.js';
 import { ordensDefensivas } from './ia/marcacao.js';
 import {
@@ -490,6 +491,13 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   let alvoConducao = null;
   /** B43: a condução de `alvoConducao` tem campo livre à frente: o dono corre sem frear (passagem, D12). */
   let conducaoLivre = false;
+  /**
+   * B41 (D39): corrida para quebrar a linha de impedimento em andamento: quem corre (id), o ponto de trás da linha
+   * para onde corre, o dono da bola que a motivou e o instante em que começou. No máximo uma por vez (um time só tem a
+   * posse). null fora da corrida.
+   * @type {{ id: string, time: Time, portador: string, destino: { x: number, y: number }, desde: number } | null}
+   */
+  let corrida = null;
   /** Posição da bola no fim do passo anterior: ponta inicial do segmento que cruza a linha. */
   const ultima = { x: bola.x, y: bola.y, z: bola.z };
   // B16: a partida começa na fase `saida`: bola no centro e o cobrador (da casa) já com ela, como depois de um gol.
@@ -1249,6 +1257,51 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   }
 
   /**
+   * B40 (D38): linha de impedimento de cada time (no eixo de ataque dele), só com a bola rolando e fora das
+   * cobranças sem impedimento (B4); null fora disso.
+   * @returns {Record<Time, number> | null}
+   */
+  function linhasDeImpedimento() {
+    if (fase !== 'jogo' || pausa || semImpedimento) return null;
+    return {
+      casa: linhaDeImpedimento('casa', bola, atletas.filter((o) => o.time === 'visitante').map((o) => o.corpo)),
+      visitante: linhaDeImpedimento('visitante', bola, atletas.filter((o) => o.time === 'casa').map((o) => o.corpo)),
+    };
+  }
+
+  /**
+   * B41 (D39): mantém ou inicia a corrida para quebrar a linha de impedimento (a cada passo de IA, antes de o portador
+   * decidir). Acaba em `DURACAO_CORRIDA` s sem passe, quando o corredor fica impedido, quando quem leva a bola muda
+   * (passe, chute, perda) ou quando a bola para de rolar. Sem corrida, o portador (jogador de linha, com a
+   * bola rolando e o time dele em posse) pode iniciar uma (`escolherCorredor`).
+   */
+  function atualizarCorrida() {
+    const agora = passos / TEMPO.fisicaHz;
+    const linhas = linhasDeImpedimento();
+    if (corrida) {
+      const corredor = atleta(corrida.id);
+      const adversarios = atletas.filter((o) => o.time !== corrida.time).map((o) => paraIA(o));
+      if (
+        !linhas ||
+        portadorAtual()?.id !== corrida.portador ||
+        corridaAcabou({ decorrido: agora - corrida.desde, time: corrida.time, corredor: paraIA(corredor), bola, adversarios })
+      ) {
+        corrida = null;
+      }
+    }
+    const portador = portadorAtual();
+    if (corrida || !linhas || !portador || portador.funcao === 'goleiro') return;
+    const escolhido = escolherCorredor({
+      time: portador.time,
+      portador: paraIA(portador),
+      companheiros: atletas.filter((o) => o.time === portador.time && o !== portador).map((o) => paraIA(o)),
+      adversarios: atletas.filter((o) => o.time !== portador.time).map((o) => paraIA(o)),
+      linha: linhas[portador.time],
+    });
+    if (escolhido) corrida = { id: escolhido.id, time: portador.time, portador: portador.id, destino: escolhido.destino, desde: agora };
+  }
+
+  /**
    * IA com a bola (B8): o dono da bola em jogo chuta, passa ou conduz. O passe e
    * o chute saem já neste passo (com erro de execução); a condução vira o alvo
    * do dono em `decidirAlvos`.
@@ -1288,7 +1341,16 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       return;
     }
     if (escanteio && escanteio.cobrador === a && cruzarEscanteio(a, adversarios)) return;
-    const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios, passeObrigatorio: passeNaSaida, semProgresso });
+    const decisao = decidirComBola({
+      time: a.time,
+      portador: paraIA(a),
+      esquema: a.esquema,
+      companheiros,
+      adversarios,
+      passeObrigatorio: passeNaSaida,
+      semProgresso,
+      corrida: corrida && corrida.portador === a.id ? { id: corrida.id, destino: corrida.destino } : undefined,
+    });
     if (decisao.tipo === 'conduzir') {
       // B43 (D41): com campo livre à frente o jogador de linha adianta a bola e corre até ela; senão conduz colada.
       if (tocarAdiante(a, decisao.alvo, adversarios)) return;
@@ -1444,13 +1506,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     // B39 (D35): portador aberto no último terço → companheiros de ataque na grande área (têm prioridade sobre a linha de passe).
     const naAreaAdversaria = atacarAreaDoPortador(fases);
     // B40 (D38): linha de impedimento de cada time (só com a bola rolando e fora das cobranças sem impedimento, B4).
-    const linhasImpedimento =
-      rolando && !pausa && !semImpedimento
-        ? {
-            casa: linhaDeImpedimento('casa', bola, atletas.filter((o) => o.time === 'visitante').map((o) => o.corpo)),
-            visitante: linhaDeImpedimento('visitante', bola, atletas.filter((o) => o.time === 'casa').map((o) => o.corpo)),
-          }
-        : null;
+    const linhasImpedimento = linhasDeImpedimento();
+    // B41 (D39): a corrida só vale enquanto o dono da bola é o que a motivou (passe, chute ou toque curto a encerram).
+    const correndo = corrida && portadorAtual()?.id === corrida.portador ? corrida : null;
     const ordens = {
       casa: ordensDoTime('casa', alvos.casa, perseguidores),
       visitante: ordensDoTime('visitante', alvos.visitante, perseguidores),
@@ -1542,6 +1600,13 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       // B40 (D38): com a bola rolando e o time em ataque, quem está sem a bola não fica além da linha de impedimento
       // (alvo a 0,5 m antes dela; quem já está além volta). O portador e o goleiro ficam de fora.
       let voltando = false;
+      if (correndo && correndo.id === a.id) {
+        // B41 (D39): quem corre para quebrar a linha vai ao ponto de trás dela sem frear; o limite da D38 não o puxa de volta.
+        a.alvo = { x: correndo.destino.x, y: correndo.destino.y };
+        a.passagem = true;
+        a.estado = 'posicionando';
+        continue;
+      }
       if (linhasImpedimento && fases[a.time] === 'ataque' && a.id !== dono) {
         const linha = linhasImpedimento[a.time];
         alvo = alvoAteALinha(alvo, a.time, linha);
@@ -1711,6 +1776,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     // A posse é vigiada a cada passo, para a transição contar do instante exato da perda.
     atualizarMemoriaFases(memoriaFases, posse(), passos / TEMPO.fisicaHz);
     if (passos % PASSOS_POR_IA === 0) {
+      atualizarCorrida();
       agirComBola();
       decidirAlvos();
     }
