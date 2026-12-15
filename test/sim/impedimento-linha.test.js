@@ -64,6 +64,13 @@ test('alvoAteALinha: alvo antes da folga, atrás da bola ou no próprio campo n�
   assert.equal(alvoAteALinha({ x: 100, y: 5 }, 'casa', Infinity).x, 100);
 });
 
+test('alvoAteALinha: a bola à frente do penúltimo adversário puxa a linha (o alvo vai para 0,5 m antes da bola)', () => {
+  const linha = linhaDeImpedimento('casa', { x: 70 }, defesa(60));
+  assert.equal(linha, 70);
+  assert.equal(alvoAteALinha({ x: 72, y: 30 }, 'casa', linha).x, 69.5);
+  assert.equal(alvoAteALinha({ x: 65, y: 30 }, 'casa', linha).x, 65, 'atrás da bola não muda');
+});
+
 test('alvoAteALinha: com a linha no meio-campo, o alvo no campo adversário vai para 0,5 m antes do meio', () => {
   assert.equal(alvoAteALinha({ x: 80, y: 5 }, 'casa', L / 2).x, L / 2 - 0.5);
 });
@@ -128,7 +135,7 @@ for (const [lado, ponto] of [['casa', { x: 55, y: 34 }], ['visitante', { x: 50, 
     }
     assert.ok(conferidos > 500, `so ${conferidos} alvos conferidos`);
     assert.ok(alemSemLimite > 100, `a foto de ataque só passou da linha ${alemSemLimite} vezes: a prova seria vazia`);
-    assert.ok(portadorAlemDaLinha > 0, 'o alvo do portador também foi limitado');
+    assert.ok(portadorAlemDaLinha > 0, 'o portador não foi limitado: em algum instante o alvo dele passou da linha');
   });
 }
 
