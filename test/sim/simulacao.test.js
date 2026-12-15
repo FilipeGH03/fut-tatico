@@ -6,7 +6,8 @@ import { criarNucleoBolaSolta, criarSimulacaoBolaSolta } from '../fixtures/bola-
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
-import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
+import {  } from '../../src/sim/ia/posicionamento.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 const FASES = ['saida', 'jogo', 'lateral', 'escanteio', 'tiro_meta', 'tiro_livre', 'gol', 'fim'];
 const ESTADOS = ['posicionando', 'marcando', 'cobrindo', 'pressionando', 'disputando', 'com_bola', 'transicao', 'reposicao'];
@@ -227,7 +228,7 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento
   const casa = criarEsquema('4-3-3');
   const visitante = retranca541();
   const e = criarSimulacaoBolaSolta({ casa, visitante, seed: 1 }).estado();
-  const alvos = alvosDoTime(casa, 'casa', 'transicao', e.bola);
+  const alvos = alvosComSaida(casa, 'casa', 'transicao', e.bola);
   for (const j of casa.jogadores) {
     const s = e.jogadores.find((x) => x.id === `casa-${j.id}`);
     const p = paraMetros(j.posicoes.defesa, 'casa');

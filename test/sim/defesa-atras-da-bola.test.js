@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {
   DESLIZE,
   DURACAO_TRANSICAO,
+  FUNCOES_SAIDA,
   PISO_RECUO,
   RECUO_BOLA,
   SAIDA_MAX,
   alvoAtrasDaBola,
-  alvosDoTime,
   fatorLargura,
   jogadoresDeSaida,
   limiteAtrasDaBola,
@@ -20,13 +20,14 @@ import { criarEsquema, FORMACOES, deMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
+
 
 /** D31: defesa atrás da linha da bola. */
 
 const EPS = 1e-9;
 const L = CAMPO.comprimento;
 const W = CAMPO.largura;
-const ATACANTES = ['atacante', 'ponta'];
 
 /** x (m) do ponto medido do próprio gol do time. */
 const doGol = (x, time) => (time === 'casa' ? x : L - x);
@@ -71,7 +72,7 @@ test('quantosDeSaida: N = min(round(3*s), atacantes), s = ((1 - compactacao) + a
 test('jogadoresDeSaida: os mais adiantados na foto de defesa entre atacantes e pontas, atacantes primeiro (empate: menor id)', () => {
   const e = criarEsquema('4-3-3');
   Object.assign(e.time, { compactacao: 0, alturaLinha: 1 }); // N = 3 (todos)
-  const atacantes = e.jogadores.filter((j) => ATACANTES.includes(j.funcao));
+  const atacantes = e.jogadores.filter((j) => FUNCOES_SAIDA.includes(j.funcao));
   assert.equal(atacantes.length, 3);
   assert.deepEqual([...jogadoresDeSaida(e)].sort((a, b) => a - b), atacantes.map((j) => j.id).sort((a, b) => a - b));
 
@@ -155,13 +156,13 @@ test('alvosDoTime (defesa): todo jogador de linha fora da saida fica a 2 m atras
       largura: rnd.entre(0, 1),
     });
     const saida = jogadoresDeSaida(e);
-    const nAtac = e.jogadores.filter((j) => ATACANTES.includes(j.funcao)).length;
+    const nAtac = e.jogadores.filter((j) => FUNCOES_SAIDA.includes(j.funcao)).length;
     assert.equal(saida.size, quantosDeSaida(e.time.compactacao, e.time.alturaLinha, nAtac));
     const linha = linhaDefensiva(e);
     for (const time of ['casa', 'visitante']) {
       const bola = { x: rnd.entre(0, L), y: rnd.entre(0, W) };
       const b = deMetros(bola, time);
-      const defesa = alvosDoTime(e, time, 'defesa', bola);
+      const defesa = alvosComSaida(e, time, 'defesa', bola);
       for (const j of e.jogadores) {
         if (j.funcao === 'goleiro') continue;
         const p = defesa.get(j.id);
@@ -187,7 +188,7 @@ test('alvosDoTime (defesa): todo jogador de linha fora da saida fica a 2 m atras
         }
       }
       // D32: com a bola parada (bolaRolando false) a defesa também não muda.
-      const parada = alvosDoTime(e, time, 'defesa', bola, false);
+      const parada = alvosComSaida(e, time, 'defesa', bola, false);
       for (const j of e.jogadores) {
         if (j.funcao === 'goleiro') continue;
         const ref = semD31(e, j, 'defesa', b);
@@ -196,7 +197,7 @@ test('alvosDoTime (defesa): todo jogador de linha fora da saida fica a 2 m atras
       }
       // Transição e ataque: nada muda (D31 vale só na defesa).
       for (const fase of ['transicao', 'ataque']) {
-        const a = alvosDoTime(e, time, fase, bola);
+        const a = alvosComSaida(e, time, fase, bola);
         for (const j of e.jogadores) {
           if (j.funcao === 'goleiro') continue;
           const ref = semD31(e, j, fase, b);
@@ -216,8 +217,8 @@ test('alvosDoTime (defesa): o goleiro nao muda e fica na grande area', () => {
   const gol = e.jogadores.find((j) => j.funcao === 'goleiro');
   for (const time of ['casa', 'visitante']) {
     const bola = { x: time === 'casa' ? 3 : L - 3, y: 34 };
-    const p = alvosDoTime(e, time, 'defesa', bola).get(gol.id);
-    const t = alvosDoTime(e, time, 'transicao', bola).get(gol.id);
+    const p = alvosComSaida(e, time, 'defesa', bola).get(gol.id);
+    const t = alvosComSaida(e, time, 'transicao', bola).get(gol.id);
     assert.ok(doGol(p.x, time) > 0, time);
     assert.ok(doGol(p.x, time) <= CAMPO.areaGrandeProfundidade + EPS, time);
     // Mesma conta da transição (deslize e área), só com a foto da defesa.
@@ -335,7 +336,7 @@ test('compactacao baixa e linha alta (4-3-3, N = 3): os tres atacantes e pontas 
       for (const e of snaps) {
         const frente = aFrente(e, 'casa').filter((j) => j.estado !== 'pressionando');
         assert.equal(frente.length, n, `N ${n} seed ${seed} t=${e.t}: ${frente.map((j) => j.id).join(', ')}`);
-        for (const j of frente) assert.ok(ATACANTES.includes(j.funcao), j.id);
+        for (const j of frente) assert.ok(FUNCOES_SAIDA.includes(j.funcao), j.id);
       }
     }
     assert.ok(conferidos > 60, `N ${n}: so ${conferidos} decisoes com a bola presa`);
@@ -392,7 +393,7 @@ test('transicao sem mudanca: logo depois de perder a bola o time pode ter alvo a
     if (t.length === 0) continue;
     transicao++;
     const bolaT = { x: e.bola.x, y: e.bola.y };
-    const esperado = alvosDoTime(casa, 'casa', 'transicao', bolaT);
+    const esperado = alvosComSaida(casa, 'casa', 'transicao', bolaT);
     for (const j of t) assert.ok(Math.hypot(j.alvo.x - esperado.get(j.num).x, j.alvo.y - esperado.get(j.num).y) < 1e-6, `t=${e.t} ${j.id}`);
     frenteNaTransicao = Math.max(frenteNaTransicao, aFrente(e, 'casa').filter((j) => j.estado === 'transicao').length);
   }
@@ -430,7 +431,7 @@ test('D32: com a bola parada (lateral) a D31 nao vale: quem defende vai para o a
     sim.passo();
     const e = sim.estado();
     if (e.fase !== 'lateral' || Math.round(e.t * 60) % 6 !== 0) continue;
-    const esperado = alvosDoTime(defensor, 'casa', 'defesa', e.bola, false);
+    const esperado = alvosComSaida(defensor, 'casa', 'defesa', e.bola, false);
     for (const j of e.jogadores) {
       if (j.time !== 'casa' || j.estado !== 'posicionando' || j.funcao === 'goleiro') continue;
       const p = esperado.get(j.num);

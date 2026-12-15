@@ -5,7 +5,6 @@ import {
   DURACAO_TRANSICAO,
   PISO_RECUO,
   RECUO_BOLA,
-  alvosDoTime,
   atualizarMemoriaFases,
   criarMemoriaFases,
   faseDoTime,
@@ -20,6 +19,7 @@ import { criarEsquema, FORMACOES, paraMetros } from '../../src/nucleo/esquema.js
 import { ESQUEMAS_PRONTOS, retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 const EPS = 1e-9;
 const L = CAMPO.comprimento;
@@ -40,8 +40,8 @@ test('deslize: o alvo anda em direcao a bola exatamente compactacao · DESLIZE d
   for (const lado of ['casa', 'visitante']) {
     for (const compactacao of [0, 0.3, 0.7, 1]) {
       const e = esquemaCom('4-3-3', { compactacao });
-      const a1 = alvosDoTime(e, lado, 'ataque', b1);
-      const a2 = alvosDoTime(e, lado, 'ataque', b2);
+      const a1 = alvosComSaida(e, lado, 'ataque', b1);
+      const a2 = alvosComSaida(e, lado, 'ataque', b2);
       const k = compactacao * DESLIZE;
       for (const j of e.jogadores) {
         const dx = a2.get(j.id).x - a1.get(j.id).x;
@@ -58,15 +58,15 @@ test('deslize: compactacao 0 deixa a foto; o dobro da compactacao dobra o desliz
   const bola = { x: 80, y: 10 };
   const centro = { x: 52.5, y: 34 };
   const zero = esquemaCom('4-4-2', { compactacao: 0 });
-  const alvos = alvosDoTime(zero, 'casa', 'ataque', bola);
+  const alvos = alvosComSaida(zero, 'casa', 'ataque', bola);
   for (const j of zero.jogadores) {
     const foto = paraMetros(j.posicoes.ataque, 'casa');
     assert.ok(Math.hypot(alvos.get(j.id).x - foto.x, alvos.get(j.id).y - foto.y) < EPS, `${j.id} saiu da foto`);
   }
   const desloc = (c) => {
     const e = esquemaCom('4-4-2', { compactacao: c });
-    const a = alvosDoTime(e, 'casa', 'ataque', bola);
-    const r = alvosDoTime(e, 'casa', 'ataque', centro);
+    const a = alvosComSaida(e, 'casa', 'ataque', bola);
+    const r = alvosComSaida(e, 'casa', 'ataque', centro);
     return doMeio(e).map((j) => Math.hypot(a.get(j.id).x - r.get(j.id).x, a.get(j.id).y - r.get(j.id).y));
   };
   const d4 = desloc(0.4);
@@ -84,8 +84,8 @@ test('deslize: cada alvo fica mais perto da bola que a foto, nas tres fases, com
     const bola = { x: rnd.entre(0, L), y: rnd.entre(0, W) };
     const sem = esquemaCom('4-3-3', { compactacao: 0, largura: 0.5, alturaLinha: 0.5 });
     for (const fase of ['ataque', 'transicao']) {
-      const a = alvosDoTime(e, 'casa', fase, bola);
-      const ref = alvosDoTime(sem, 'casa', fase, bola);
+      const a = alvosComSaida(e, 'casa', fase, bola);
+      const ref = alvosComSaida(sem, 'casa', fase, bola);
       for (const j of e.jogadores) {
         if (j.funcao === 'goleiro') continue;
         const d = Math.hypot(a.get(j.id).x - bola.x, a.get(j.id).y - bola.y);
@@ -100,7 +100,7 @@ test('largura: muda a abertura em y; 0,5 deixa a foto como desenhada', () => {
   const bola = { x: 52.5, y: 34 };
   const abertura = (largura, lado = 'casa') => {
     const e = esquemaCom('4-3-3', { largura, compactacao: 0 });
-    const a = alvosDoTime(e, lado, 'ataque', bola);
+    const a = alvosComSaida(e, lado, 'ataque', bola);
     const ys = e.jogadores.filter((j) => j.funcao !== 'goleiro').map((j) => a.get(j.id).y);
     return Math.max(...ys) - Math.min(...ys);
   };
@@ -114,7 +114,7 @@ test('largura: muda a abertura em y; 0,5 deixa a foto como desenhada', () => {
   // Também com a bola num canto e compactação: o time mais largo fica mais aberto.
   const comBola = (largura) => {
     const e = esquemaCom('4-4-2', { largura, compactacao: 0.7 });
-    const a = alvosDoTime(e, 'casa', 'defesa', { x: 20, y: 60 });
+    const a = alvosComSaida(e, 'casa', 'defesa', { x: 20, y: 60 });
     const ys = e.jogadores.filter((j) => j.funcao !== 'goleiro').map((j) => a.get(j.id).y);
     return Math.max(...ys) - Math.min(...ys);
   };
@@ -143,8 +143,8 @@ test('altura da linha (D16): na defesa a linha (zagueiros e laterais) so tem o d
       }
       for (let n = 0; n < 50; n++) {
         const bola = { x: rnd.entre(0, L), y: rnd.entre(0, W) };
-        const casa = alvosDoTime(e, 'casa', 'defesa', bola);
-        const vis = alvosDoTime(e, 'visitante', 'defesa', { x: L - bola.x, y: W - bola.y });
+        const casa = alvosComSaida(e, 'casa', 'defesa', bola);
+        const vis = alvosComSaida(e, 'visitante', 'defesa', { x: L - bola.x, y: W - bola.y });
         for (const j of e.jogadores) {
           if (!linha.has(j.id)) continue;
           const foto = j.posicoes.defesa.x;
@@ -158,7 +158,7 @@ test('altura da linha (D16): na defesa a linha (zagueiros e laterais) so tem o d
         }
       }
       // Bola à frente da linha: o teto nunca puxa ninguém para trás da foto desenhada.
-      const frente = alvosDoTime(e, 'casa', 'defesa', { x: 100, y: 34 });
+      const frente = alvosComSaida(e, 'casa', 'defesa', { x: 100, y: 34 });
       for (const j of e.jogadores) {
         if (!linha.has(j.id)) continue;
         assert.ok(frente.get(j.id).x >= j.posicoes.defesa.x * L - EPS, `${formacao} a=${alturaLinha} ${j.id} puxado para tras`);
@@ -181,7 +181,7 @@ test('altura da linha (D16): 4-4-2 padrao com a bola no proprio campo fica perto
       const atras =
         linha.reduce((s, id) => s + Math.min(e.jogadores[id - 1].posicoes.defesa.x * L, limite), 0) / linha.length;
       for (const by of [10, 34, 58]) {
-        const a = alvosDoTime(e, lado, 'defesa', { x: proprioX(bx), y: by });
+        const a = alvosComSaida(e, lado, 'defesa', { x: proprioX(bx), y: by });
         const m = media(a, (p) => proprioX(p.x));
         // Desliza no máximo compactacao · DESLIZE da distância até a bola: perto da linha desenhada (atrás da bola, D31).
         assert.ok(Math.abs(m - atras) < 6, `${lado} bola ${bx},${by}: linha em ${m}, desenhada ${desenhada}, atras da bola ${atras}`);
@@ -194,7 +194,7 @@ test('altura da linha (D16): 4-4-2 padrao com a bola no proprio campo fica perto
   for (const alturaLinha of [0, 0.15, 0.2]) {
     const baixa = esquemaCom('4-4-2', { alturaLinha });
     for (const bx of [85, 100]) {
-      const a = alvosDoTime(baixa, 'casa', 'defesa', { x: bx, y: 34 });
+      const a = alvosComSaida(baixa, 'casa', 'defesa', { x: bx, y: 34 });
       for (const id of linha) {
         const foto = baixa.jogadores[id - 1].posicoes.defesa.x;
         const esperado = Math.max(foto, alturaLinha) * L;
@@ -204,7 +204,7 @@ test('altura da linha (D16): 4-4-2 padrao com a bola no proprio campo fica perto
   }
   // alturaLinha 0 não põe a linha no gol: a média fica na linha desenhada.
   const zero = esquemaCom('4-4-2', { alturaLinha: 0 });
-  const a0 = alvosDoTime(zero, 'casa', 'defesa', { x: 90, y: 34 });
+  const a0 = alvosComSaida(zero, 'casa', 'defesa', { x: 90, y: 34 });
   assert.ok(Math.abs(media(a0, (p) => p.x) - desenhada) < 1e-9);
 });
 
@@ -214,7 +214,7 @@ test('altura da linha (D16): nao reposiciona o bloco desenhado; sem deslize altu
     // Compactação 0 (sem deslize): o alvo é a foto de defesa para qualquer alturaLinha.
     for (const alturaLinha of [1, 0.05, 0]) {
       const e = esquemaCom(formacao, { alturaLinha, compactacao: 0 });
-      const a = alvosDoTime(e, 'casa', 'defesa', bola);
+      const a = alvosComSaida(e, 'casa', 'defesa', bola);
       // D31: só quem não é de saída (nem goleiro) recua para 2 m atrás da bola, se a foto estiver à frente dela.
       const saida = jogadoresDeSaida(e);
       for (const j of e.jogadores) {
@@ -226,8 +226,8 @@ test('altura da linha (D16): nao reposiciona o bloco desenhado; sem deslize altu
     // Com deslize: teto baixo só corta o avanço da linha defensiva, e só em x.
     const alto = esquemaCom(formacao, { alturaLinha: 1, compactacao: 0.7 });
     const baixo = esquemaCom(formacao, { alturaLinha: 0.05, compactacao: 0.7 });
-    const a = alvosDoTime(alto, 'casa', 'defesa', bola);
-    const b = alvosDoTime(baixo, 'casa', 'defesa', bola);
+    const a = alvosComSaida(alto, 'casa', 'defesa', bola);
+    const b = alvosComSaida(baixo, 'casa', 'defesa', bola);
     const linha = linhaDefensiva(baixo);
     // D31: N de saída depende de alturaLinha; quem é de saída só no alto pode ser recuado para trás da bola no baixo.
     const saidaAlto = jogadoresDeSaida(alto);
@@ -245,7 +245,7 @@ test('altura da linha (D16): nao reposiciona o bloco desenhado; sem deslize altu
   // Só na defesa: no ataque e na transição o teto não vale.
   const e = esquemaCom('4-4-2', { alturaLinha: 0, compactacao: 0 });
   for (const fase of ['ataque', 'transicao']) {
-    const a = alvosDoTime(e, 'casa', fase, bola);
+    const a = alvosComSaida(e, 'casa', fase, bola);
     for (const j of e.jogadores) assert.ok(Math.abs(a.get(j.id).x - j.posicoes[fase].x * L) < EPS);
   }
 });
@@ -269,7 +269,7 @@ test('altura da linha (D16): mexer em alturaLinha muda a simulacao', () => {
   for (const s of baixa) {
     for (const j of s.jogadores) {
       if (j.time !== 'casa' || !linha.has(j.num) || j.estado !== 'posicionando' || s.posse !== 'visitante') continue;
-      const defesa = alvosDoTime(casa, 'casa', 'defesa', s.bola).get(j.num);
+      const defesa = alvosComSaida(casa, 'casa', 'defesa', s.bola).get(j.num);
       if (Math.abs(defesa.x - j.alvo.x) > 1e-9 || Math.abs(defesa.y - j.alvo.y) > 1e-9) continue;
       const teto = Math.max(casa.jogadores[j.num - 1].posicoes.defesa.x, 0.08) * L;
       assert.ok(j.alvo.x <= teto + EPS, `${j.id} t=${s.t} alvo ${j.alvo.x}`);
@@ -329,7 +329,7 @@ test('simulacao: ao perder a posse a casa usa a foto de transicao por N s e depo
   };
   const conferir = (e, time, fase, estado) => {
     const esquema = time === 'casa' ? casa : visitante;
-    const alvos = alvosDoTime(esquema, time, fase, e.bola);
+    const alvos = alvosComSaida(esquema, time, fase, e.bola);
     for (const j of doTime(e, time)) {
       // Dono da bola, quem vai na bola solta (B7, 'disputando') e quem marca, pressiona ou cobre (B6) não seguem a foto da fase.
       // O goleiro tem a posição própria da B9 (ia/goleiro.js).
@@ -398,7 +398,7 @@ test('todo alvo fica dentro do campo e o goleiro dentro da propria grande area (
       const bola = { x: rnd.entre(-10, L + 10), y: rnd.entre(-10, W + 10) };
       for (const lado of ['casa', 'visitante']) {
         for (const fase of ['ataque', 'defesa', 'transicao']) {
-          const a = alvosDoTime(e, lado, fase, bola);
+          const a = alvosComSaida(e, lado, fase, bola);
           assert.equal(a.size, 11);
           for (const j of e.jogadores) {
             const p = a.get(j.id);

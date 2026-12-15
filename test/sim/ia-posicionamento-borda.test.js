@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  alvosDoTime,
   atualizarMemoriaFases,
   criarMemoriaFases,
   faseDoTime,
@@ -14,6 +13,8 @@ import { RAIO_BUSCA } from '../../src/sim/ia/linha-passe.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
+
 
 const L = CAMPO.comprimento;
 const W = CAMPO.largura;
@@ -23,8 +24,8 @@ test('alvosDoTime e funcao pura: nao muta o esquema e repete o resultado', () =>
   const e = criarEsquema('4-3-3');
   const antes = JSON.stringify(e);
   const bola = { x: 33, y: 12 };
-  const a = alvosDoTime(e, 'casa', 'defesa', bola);
-  const b = alvosDoTime(e, 'casa', 'defesa', bola);
+  const a = alvosComSaida(e, 'casa', 'defesa', bola);
+  const b = alvosComSaida(e, 'casa', 'defesa', bola);
   assert.equal(JSON.stringify(e), antes);
   assert.deepEqual([...a], [...b]);
   assert.deepEqual(bola, { x: 33, y: 12 });
@@ -35,8 +36,8 @@ test('simetria: o visitante e o espelho (180 graus) da casa para a bola espelhad
   Object.assign(e.time, { compactacao: 0.6, largura: 0.3, alturaLinha: 0.7 });
   const bola = { x: 21, y: 50 };
   for (const fase of FASES) {
-    const c = alvosDoTime(e, 'casa', fase, bola);
-    const v = alvosDoTime(e, 'visitante', fase, { x: L - bola.x, y: W - bola.y });
+    const c = alvosComSaida(e, 'casa', fase, bola);
+    const v = alvosComSaida(e, 'visitante', fase, { x: L - bola.x, y: W - bola.y });
     for (const j of e.jogadores) {
       assert.ok(Math.abs(c.get(j.id).x - (L - v.get(j.id).x)) < 1e-9, `${fase} x ${j.id}`);
       assert.ok(Math.abs(c.get(j.id).y - (W - v.get(j.id).y)) < 1e-9, `${fase} y ${j.id}`);
@@ -77,7 +78,7 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
     for (const lado of ['casa', 'visitante']) {
       // B29: com a bola no gol (fase 'gol') o alvo é o da saída de bola, calculado com a bola no centro.
       const bola = s.fase === 'gol' ? { x: L / 2, y: W / 2 } : s.bola;
-      const opcoes = FASES.map((f) => alvosDoTime(esquemas[lado], lado, f, bola));
+      const opcoes = FASES.map((f) => alvosComSaida(esquemas[lado], lado, f, bola));
       for (const j of s.jogadores) {
         // Marcação, pressão e cobertura (B6) trocam o alvo do posicionamento.
         // O goleiro tem a posição própria da B9 (ia/goleiro.js).
@@ -119,8 +120,8 @@ test('teto D16: esquemas prontos do projeto nao deslizam a linha alem de max(fot
     const linha = linhaDefensiva(e);
     for (let bx = 0; bx <= L; bx += 15) {
       for (let by = 0; by <= W; by += 17) {
-        const c = alvosDoTime(e, 'casa', 'defesa', { x: bx, y: by });
-        const v = alvosDoTime(e, 'visitante', 'defesa', { x: L - bx, y: W - by });
+        const c = alvosComSaida(e, 'casa', 'defesa', { x: bx, y: by });
+        const v = alvosComSaida(e, 'visitante', 'defesa', { x: L - bx, y: W - by });
         for (const id of linha) {
           const teto = tetoD16(e, id);
           assert.ok(c.get(id).x <= teto + 1e-9, `${e.nome} casa-${id} bola ${bx},${by}`);
@@ -140,7 +141,7 @@ test('teto D16: baixar alturaLinha nunca adianta ninguem; so a linha defensiva m
       for (const alt of [1, 0.7, 0.5, 0.3, 0.1, 0]) {
         const e = criarEsquema(formacao);
         e.time.alturaLinha = alt;
-        const a = alvosDoTime(e, 'casa', 'defesa', bola);
+        const a = alvosComSaida(e, 'casa', 'defesa', bola);
         // D31: baixar alturaLinha pode tirar um atacante da saída (ele recua para trás da bola, nunca avança).
         const saida = jogadoresDeSaida(e);
         if (anterior && saidaAnterior) {
@@ -167,7 +168,7 @@ test('teto D16: alturaLinha 0 (controle no minimo) mantem todo alvo dentro do ca
     const linha = linhaDefensiva(e);
     for (const lado of ['casa', 'visitante']) {
       // Bola no fundo do campo adversário: a linha queria subir, o teto a segura na foto desenhada.
-      const d = alvosDoTime(e, lado, 'defesa', lado === 'casa' ? { x: 105, y: 0 } : { x: 0, y: W });
+      const d = alvosComSaida(e, lado, 'defesa', lado === 'casa' ? { x: 105, y: 0 } : { x: 0, y: W });
       for (const [id, p] of d) {
         assert.ok(p.x >= 0 && p.x <= L && p.y >= 0 && p.y <= W, `${formacao} ${lado} ${id}`);
         if (!linha.has(id)) continue;
@@ -180,7 +181,7 @@ test('teto D16: alturaLinha 0 (controle no minimo) mantem todo alvo dentro do ca
     const ref = criarEsquema(formacao);
     Object.assign(ref.time, { compactacao: 1, largura: 1 });
     for (const fase of ['ataque', 'transicao']) {
-      assert.deepEqual([...alvosDoTime(e, 'casa', fase, { x: 50, y: 20 })], [...alvosDoTime(ref, 'casa', fase, { x: 50, y: 20 })]);
+      assert.deepEqual([...alvosComSaida(e, 'casa', fase, { x: 50, y: 20 })], [...alvosComSaida(ref, 'casa', fase, { x: 50, y: 20 })]);
     }
   }
 });
@@ -196,7 +197,7 @@ test('teto D16: na simulacao, a linha defensiva em defesa nunca tem alvo alem de
     for (const j of s.jogadores) {
       if (j.time !== 'casa' || !linha.has(j.num) || j.estado !== 'posicionando') continue;
       // 'posicionando' com a bola do adversario e fase defesa => alvo no teto; nas outras fases o alvo e outro, entao so conta quando bate com a defesa
-      const defesa = alvosDoTime(casa, 'casa', 'defesa', s.bola).get(j.num);
+      const defesa = alvosComSaida(casa, 'casa', 'defesa', s.bola).get(j.num);
       if (Math.abs(defesa.x - j.alvo.x) < 1e-9 && Math.abs(defesa.y - j.alvo.y) < 1e-9) {
         assert.ok(j.alvo.x <= tetoD16(casa, j.num) + 1e-9, `${j.id} t=${s.t}`);
         n++;
@@ -214,12 +215,12 @@ test('B5 testador: goleiro ignora alturaLinha e largura; bola fora do campo equi
     Object.assign(b.time, { alturaLinha: 1, largura: 1, compactacao: 0.8 });
     const idGol = a.jogadores.find((j) => j.funcao === 'goleiro').id;
     for (const fase of FASES) {
-      const ga = alvosDoTime(a, time, fase, { x: 60, y: 20 }).get(idGol);
-      const gb = alvosDoTime(b, time, fase, { x: 60, y: 20 }).get(idGol);
+      const ga = alvosComSaida(a, time, fase, { x: 60, y: 20 }).get(idGol);
+      const gb = alvosComSaida(b, time, fase, { x: 60, y: 20 }).get(idGol);
       assert.deepEqual(ga, gb);
     }
-    const fora = alvosDoTime(a, time, 'defesa', { x: -30, y: 200 });
-    const borda = alvosDoTime(a, time, 'defesa', { x: 0, y: W });
+    const fora = alvosComSaida(a, time, 'defesa', { x: -30, y: 200 });
+    const borda = alvosComSaida(a, time, 'defesa', { x: 0, y: W });
     assert.deepEqual([...fora], [...borda]);
     for (const p of fora.values()) {
       assert.ok(p.x >= 0 && p.x <= L && p.y >= 0 && p.y <= W);

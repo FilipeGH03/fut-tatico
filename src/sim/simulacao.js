@@ -42,6 +42,7 @@ import { ordensDefensivas } from './ia/marcacao.js';
 import {
   alvoAtrasDaBola,
   alvosDoTime,
+  recuaAtrasDaBola,
   atualizarMemoriaFases,
   criarMemoriaFases,
   faseDoTime,
@@ -1211,8 +1212,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     // D32: a D31 (defesa atrás da linha da bola) só vale com a bola rolando; nas bolas paradas manda o posicionamento delas.
     const rolando = fase === 'jogo';
     const alvos = {
-      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola, rolando),
-      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola, rolando),
+      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola, rolando, deSaida.casa),
+      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola, rolando, deSaida.visitante),
     };
     // Bola solta em jogo: só o jogador de linha mais próximo de cada time vai nela.
     const solta = dono === null && !pausa && fase === 'jogo';
@@ -1312,7 +1313,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         // D31: na defesa a marcação por zona e a cobertura também ficam atrás da linha da bola (quem pressiona,
         // o marcador individual e quem é de saída ficam isentos); só com a bola rolando (D32).
         const individual = ordem.estado === 'marcando' && a.esquema.marcacao.tipo === 'individual';
-        if (rolando && fases[a.time] === 'defesa' && ordem.estado !== 'pressionando' && !individual && !deSaida[a.time].has(a.num)) {
+        if (recuaAtrasDaBola({ fase: fases[a.time], bolaRolando: rolando, id: a.num, deSaida: deSaida[a.time], estado: ordem.estado, individual })) {
           a.alvo = alvoAtrasDaBola(a.alvo, bola, a.time);
         }
         a.estado = ordem.estado;

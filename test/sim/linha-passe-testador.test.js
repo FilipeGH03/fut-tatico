@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
-import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
+import {  } from '../../src/sim/ia/posicionamento.js';
 import {
   FOLGA_LINHA,
   MAX_ABRIDORES,
@@ -12,6 +12,7 @@ import {
   linhaLivre,
   pontoDeLinhaLivre,
 } from '../../src/sim/ia/linha-passe.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 /** B30 (testador): casos de borda de linha de passe, sem mexer no código de produção. */
 
@@ -195,7 +196,7 @@ test('simulacao: sem nenhuma linha cortada, nenhum companheiro muda de alvo (alv
   const b = { x: e.bola.x, y: e.bola.y };
   const adversarios = e.jogadores.filter((j) => j.time === 'visitante');
   const portador = e.jogadores.find((j) => j.id === 'casa-8');
-  const base = alvosDoTime(casa, 'casa', 'ataque', b, true);
+  const base = alvosComSaida(casa, 'casa', 'ataque', b, true);
   for (const num of [10, 7, 9]) {
     const j = e.jogadores.find((x) => x.id === `casa-${num}`);
     const alvo = base.get(num);
@@ -221,7 +222,8 @@ test('simulacao: o historico de uma partida com linhas abertas nao tem NaN nem p
     casa: criarEsquema('4-3-3'),
     visitante: criarEsquema('4-4-2'),
     // B34 mudou a trajetória: o corpo passa até 3 m da linha (margem D15) na maioria das seeds; entre as seeds 1 a 30 só 13, 15, 18, 19, 21 e 22 ficam a até 0,5 m dela.
-    seed: 13,
+    // B37 (D43) mudou a trajetória de novo: entre as seeds 1 a 40 só 2, 3, 5, 9, 15, 16, 17, 18, 23, 27, 31, 33 e 40 ficam dentro de 0,5 m da linha.
+    seed: 15,
     duracao: 60,
   }).sim;
   while (!sim.terminou()) sim.passo();

@@ -36,7 +36,7 @@ import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
  *    da linha (passo 4) continua; vale o menor dos dois. Quem pressiona e o
  *    marcador individual (B6) têm ordem própria e não usam este alvo; o alvo da
  *    marcação por zona e da cobertura recebe a mesma regra na simulação
- *    ({@link alvoAtrasDaBola});
+ *    ({@link alvoAtrasDaBola}), as duas pelo predicado único {@link recuaAtrasDaBola};
  * 6. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
  *
  * O goleiro só usa os passos 1, 3 e 6 (a posição dele de verdade entra com B9).
@@ -229,15 +229,35 @@ export function alvoAtrasDaBola(alvo, bola, time) {
 }
 
 /**
+ * D31 e D32: o predicado único da regra do recuo atrás da bola: este jogador
+ * tem o alvo levado para trás da linha da bola ({@link alvoAtrasDaBola})? Só na
+ * defesa e com a bola rolando; ficam isentos quem pressiona o portador, o
+ * marcador individual e os jogadores de saída. Quem chama (o posicionamento
+ * básico e as ordens de marcação/cobertura da simulação) usa só este.
+ * @param {object} p
+ * @param {Fase} p.fase fase do time
+ * @param {boolean} p.bolaRolando fase de jogo `jogo` (D32)
+ * @param {number} p.id id do jogador no esquema
+ * @param {ReadonlySet<number>} p.deSaida {@link jogadoresDeSaida} do esquema, calculado uma vez por quem chama
+ * @param {string | null} [p.estado] estado da ordem de marcação, se houver (`pressionando` é isento)
+ * @param {boolean} [p.individual] marcação individual (isenta, D21)
+ * @returns {boolean}
+ */
+export function recuaAtrasDaBola({ fase, bolaRolando, id, deSaida, estado = null, individual = false }) {
+  return fase === 'defesa' && bolaRolando && estado !== 'pressionando' && !individual && !deSaida.has(id);
+}
+
+/**
  * Posições-alvo de todos os jogadores do time, em metros.
  * @param {Esquema} esquema
  * @param {Lado} time
  * @param {Fase} fase
  * @param {Ponto} bola posição da bola em metros
- * @param {boolean} [bolaRolando] D32: a D31 (atrás da linha da bola) só vale com a bola rolando (fase de jogo `jogo`)
+ * @param {boolean} bolaRolando D32: a D31 (atrás da linha da bola) só vale com a bola rolando (fase de jogo `jogo`)
+ * @param {ReadonlySet<number>} deSaida D31: {@link jogadoresDeSaida} do esquema, calculado uma vez por quem chama
  * @returns {Map<number, Ponto>} id do esquema → alvo em metros
  */
-export function alvosDoTime(esquema, time, fase, bola, bolaRolando = true) {
+export function alvosDoTime(esquema, time, fase, bola, bolaRolando, deSaida) {
   const { compactacao, largura, alturaLinha } = esquema.time;
   const k = compactacao * DESLIZE;
   const fL = fatorLargura(largura);
@@ -247,9 +267,6 @@ export function alvosDoTime(esquema, time, fase, bola, bolaRolando = true) {
   );
 
   const linha = linhaDefensiva(esquema);
-  const atras = fase === 'defesa' && bolaRolando;
-  const deSaida = atras ? jogadoresDeSaida(esquema) : new Set();
-  const atrasDaBola = limiteAtrasDaBola(b.x * CAMPO.comprimento) / CAMPO.comprimento;
 
   /** @type {Map<number, Ponto>} */
   const alvos = new Map();
@@ -266,12 +283,12 @@ export function alvosDoTime(esquema, time, fase, bola, bolaRolando = true) {
       y = limitar(y, AREA.yMin, AREA.yMax);
     } else {
       if (fase === 'defesa' && linha.has(j.id)) x = Math.min(x, tetoLinha(foto.x, alturaLinha));
-      if (atras && !deSaida.has(j.id)) x = Math.min(x, atrasDaBola);
       x = limitar(x, 0, 1);
       y = limitar(y, 0, 1);
     }
-    const m = paraMetros({ x, y }, time);
-    alvos.set(j.id, limitarAoCampoMetros(m));
+    let m = limitarAoCampoMetros(paraMetros({ x, y }, time));
+    if (!goleiro && recuaAtrasDaBola({ fase, bolaRolando, id: j.id, deSaida })) m = alvoAtrasDaBola(m, bola, time);
+    alvos.set(j.id, m);
   }
   return alvos;
 }

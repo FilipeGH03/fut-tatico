@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { criarNucleoSimulacao, criarSimulacao } from '../../src/sim/simulacao.js';
-import { alvosDoTime, linhaDefensiva } from '../../src/sim/ia/posicionamento.js';
+import { linhaDefensiva } from '../../src/sim/ia/posicionamento.js';
 import {
   ANEIS,
   FOLGA_LINHA,
@@ -14,6 +14,7 @@ import {
   linhaLivre,
   pontoDeLinhaLivre,
 } from '../../src/sim/ia/linha-passe.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 /** B30 (D28): os companheiros mais perto do portador abrem linha de passe (ponto de linha livre a até 10 m do alvo). */
 
@@ -192,7 +193,7 @@ function montar(colocar) {
 }
 
 /** Alvo de posicionamento (ataque) do jogador `num` da casa para a bola em `bola`. */
-const alvoBase = (casa, num, bola) => alvosDoTime(casa, 'casa', 'ataque', bola, true).get(num);
+const alvoBase = (casa, num, bola) => alvosComSaida(casa, 'casa', 'ataque', bola, true).get(num);
 
 test('simulacao: companheiro com a linha cortada vai para um ponto de linha livre a ate 10 m do alvo; a linha defensiva fica', () => {
   const casa = criarEsquema('4-3-3');
@@ -268,7 +269,7 @@ test('simulacao: sem a bola em jogo (defendendo) ninguem do time muda de alvo po
   const e = sim.estado();
   assert.equal(e.bola.dono, 'visitante-8');
   const b = { x: e.bola.x, y: e.bola.y };
-  const transicao = alvosDoTime(casa, 'casa', 'transicao', b, true);
+  const transicao = alvosComSaida(casa, 'casa', 'transicao', b, true);
   for (const j of e.jogadores.filter((x) => x.time === 'casa' && x.estado === 'transicao')) {
     const base = transicao.get(Number(j.id.split('-')[1]));
     assert.ok(dist(j.alvo, base) < 1e-6, `${j.id}: alvo fora do de transicao`);
