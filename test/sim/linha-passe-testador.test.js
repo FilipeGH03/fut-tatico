@@ -223,7 +223,8 @@ test('simulacao: o historico de uma partida com linhas abertas nao tem NaN nem p
     visitante: criarEsquema('4-4-2'),
     // B34 mudou a trajetória: o corpo passa até 3 m da linha (margem D15) na maioria das seeds; entre as seeds 1 a 30 só 13, 15, 18, 19, 21 e 22 ficam a até 0,5 m dela.
     // B37 (D43) mudou a trajetória de novo: entre as seeds 1 a 40 só 2, 3, 5, 9, 15, 16, 17, 18, 23, 27, 31, 33 e 40 ficam dentro de 0,5 m da linha.
-    seed: 15,
+    // B40 (D38) mudou a trajetória de novo: entre as seeds 1 a 40 só 3, 4, 5, 7, 8, 10, 11, 12, 13, 18, 19, 20, 22, 27, 31, 32, 37 e 38 ficam dentro de 0,5 m da linha.
+    seed: 3,
     duracao: 60,
   }).sim;
   while (!sim.terminou()) sim.passo();

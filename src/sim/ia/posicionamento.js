@@ -3,6 +3,7 @@
 import { CAMPO } from '../../nucleo/campo.js';
 import { deMetros, paraMetros } from '../../nucleo/esquema.js';
 import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
+import { xAtaque } from '../regras.js';
 
 /**
  * IA de posicionamento por fase (B5). Funções puras: quem guarda o estado é a
@@ -39,6 +40,10 @@ import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
  *    ({@link alvoAtrasDaBola}), as duas pelo predicado único {@link recuaAtrasDaBola};
  * 6. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
  *
+ * Fora de {@link alvosDoTime}, a simulação ainda segura quem ataca sem a bola antes da
+ * linha de impedimento (D38, B40): {@link linhaDeImpedimento}, {@link alvoAteALinha} e {@link alvoDeVolta}, depois
+ * do alvo da linha de passe (B30) e do ataque à área (B39).
+ *
  * O goleiro só usa os passos 1, 3 e 6 (a posição dele de verdade entra com B9).
  *
  * @typedef {import('../../nucleo/esquema.js').Esquema} Esquema
@@ -74,6 +79,15 @@ export const FUNCOES_SAIDA = Object.freeze(['atacante', 'ponta']);
 
 /** D31: N máximo de jogadores de saída (com compactação 0 e alturaLinha 1). */
 export const SAIDA_MAX = 3;
+
+/** D38: folga (m) entre o alvo de quem ataca sem a bola e a linha de impedimento. */
+export const FOLGA_IMPEDIMENTO = 0.5;
+
+/**
+ * D38: quem está além do limite da linha de impedimento volta correndo para um ponto {@link RECUO_VOLTA} m atrás do
+ * alvo limitado, sem frear na chegada (passagem, D12): com a frenagem de chegada o jogador pararia ainda impedido.
+ */
+export const RECUO_VOLTA = 6;
 
 /** Funções que formam a linha defensiva. */
 export const FUNCOES_LINHA = Object.freeze(['zagueiro', 'lateral']);
@@ -245,6 +259,53 @@ export function alvoAtrasDaBola(alvo, bola, time) {
  */
 export function recuaAtrasDaBola({ fase, bolaRolando, id, deSaida, estado = null, individual = false }) {
   return fase === 'defesa' && bolaRolando && estado !== 'pressionando' && !individual && !deSaida.has(id);
+}
+
+/**
+ * D38: a linha de impedimento de quem ataca, no eixo de ataque do time (m, 0 no próprio gol): a mais adiantada entre
+ * o penúltimo adversário (o goleiro conta), a bola e o meio-campo. É o limite de `estaImpedido` (regras.js).
+ * Com menos de 2 adversários não há impedimento: `Infinity`.
+ * @param {Lado} time o time que ataca
+ * @param {{ x: number }} bola
+ * @param {ReadonlyArray<{ x: number }>} adversarios os 11 adversários (com o goleiro)
+ * @returns {number}
+ */
+export function linhaDeImpedimento(time, bola, adversarios) {
+  if (adversarios.length < 2) return Infinity;
+  const a = adversarios.map((j) => xAtaque(time, j.x)).sort((p, q) => q - p);
+  return Math.max(a[1], xAtaque(time, bola.x), CAMPO.comprimento / 2);
+}
+
+/**
+ * D38: o alvo (m) de quem ataca sem a bola, levado para {@link FOLGA_IMPEDIMENTO} m antes da linha de impedimento se
+ * estiver além dela. Alvo no próprio campo, ou já antes da folga, não muda. Só o x muda.
+ * @param {Ponto} alvo m
+ * @param {Lado} time o time que ataca
+ * @param {number} linha {@link linhaDeImpedimento}
+ * @returns {Ponto}
+ */
+export function alvoAteALinha(alvo, time, linha) {
+  const r = xAtaque(time, alvo.x);
+  const limite = linha - FOLGA_IMPEDIMENTO;
+  if (r <= CAMPO.comprimento / 2 || r <= limite) return alvo;
+  return { x: time === 'casa' ? limite : CAMPO.comprimento - limite, y: alvo.y };
+}
+
+/**
+ * D38: para onde corre, sem frear (passagem), quem está além do limite da linha de impedimento (`linha − FOLGA_IMPEDIMENTO`):
+ * {@link RECUO_VOLTA} m atrás do alvo limitado ({@link alvoAteALinha}), com o y do alvo. `null` se ele está antes do
+ * limite ou no próprio campo (até o meio-campo): segue o alvo normal.
+ * @param {Ponto} corpo m, posição do jogador
+ * @param {Ponto} alvo m, o alvo já limitado por {@link alvoAteALinha}
+ * @param {Lado} time o time que ataca
+ * @param {number} linha {@link linhaDeImpedimento}
+ * @returns {Ponto | null}
+ */
+export function alvoDeVolta(corpo, alvo, time, linha) {
+  const r = xAtaque(time, corpo.x);
+  if (r <= CAMPO.comprimento / 2 || r <= linha - FOLGA_IMPEDIMENTO) return null;
+  const rx = Math.min(xAtaque(time, alvo.x), linha - FOLGA_IMPEDIMENTO) - RECUO_VOLTA;
+  return { x: time === 'casa' ? rx : CAMPO.comprimento - rx, y: alvo.y };
 }
 
 /**

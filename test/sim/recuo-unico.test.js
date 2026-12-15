@@ -87,8 +87,9 @@ test('alvosDoTime coincide com o cálculo antigo até 1e-9 m em 6 seeds (esquema
   assert.ok(conferidos > 10000);
 });
 
-// Gravados com o código da B36 em t = 1, 3 e 6 s. Mais tarde a IA amplifica o arredondamento da última casa e a
-// trajetória diverge (D43): por isso só instantes iniciais.
+// Gravados com o código da B36 em t = 1, 3 e 6 s; regravados na B40, porque a linha de impedimento (D38) muda a trajetória
+// desde 1 s (a prova de equivalência da refatoração foi a da B37). Mais tarde a IA amplifica o arredondamento da última
+// casa e a trajetória diverge (D43): por isso só instantes iniciais.
 test('alvos da simulação coincidem com os gravados antes da refatoração (1e-9 m) em instantes fixos de 6 seeds', () => {
   const fixture = JSON.parse(readFileSync(new URL('../fixtures/alvos-recuo-antes.json', import.meta.url), 'utf8'));
   const prontos = Object.values(ESQUEMAS_PRONTOS);

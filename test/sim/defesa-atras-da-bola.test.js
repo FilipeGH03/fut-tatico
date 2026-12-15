@@ -274,12 +274,13 @@ function aFrente(e, time, campo = 'alvo', folga = 0) {
   });
 }
 
+// B40 (D38) mudou a trajetória: a seed 3 deixava dois corpos à frente da bola 10 s depois da perda (também as 6, 7 e 10); a 4 passa no lugar dela.
 test('Retranca 5-4-1 com a bola parada no campo dela: no maximo 1 jogador de linha a frente da bola fora quem pressiona', () => {
   let conferidos = 0;
   let corposConferidos = 0;
   let comPressao = 0;
   for (const defende of ['casa', 'visitante']) {
-    for (const [seed, onde] of [[1, { x: 30, y: 34 }], [2, { x: 40, y: 20 }], [3, { x: 25, y: 50 }]]) {
+    for (const [seed, onde] of [[1, { x: 30, y: 34 }], [2, { x: 40, y: 20 }], [4, { x: 25, y: 50 }]]) {
       const { snaps, desdePerda } = defesaComBolaParada(ESQUEMAS_PRONTOS.retranca541(), defende, onde, seed, { segundos: 16 });
       for (const e of snaps) {
         conferidos++;

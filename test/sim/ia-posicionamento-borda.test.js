@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  alvoAteALinha,
+  alvoDeVolta,
   atualizarMemoriaFases,
   criarMemoriaFases,
   faseDoTime,
   jogadoresDeSaida,
   linhaDefensiva,
+  linhaDeImpedimento,
 } from '../../src/sim/ia/posicionamento.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import { restringirNaSaida } from '../../src/sim/regras.js';
@@ -92,9 +95,16 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
           conferidos++;
           continue;
         }
+        // B40 (D38): com a bola rolando e a fase de ataque, o alvo de quem está sem a bola fica antes da linha de impedimento
+        // (ou, se ele já está além dela, a RECUO_VOLTA m atrás: a volta sem frear).
+        const linha = linhaDeImpedimento(lado, s.bola, s.jogadores.filter((o) => o.time !== lado));
         const perto = opcoes.some((o) => {
           const p = o.get(j.num);
-          return [p, restringirNaSaida(p, lado, false), restringirNaSaida(p, lado, true)].some((q) => Math.hypot(q.x - j.alvo.x, q.y - j.alvo.y) < 3 + folga);
+          const limitado = alvoAteALinha(p, lado, linha);
+          const volta = alvoDeVolta(j, limitado, lado, linha);
+          return [p, restringirNaSaida(p, lado, false), restringirNaSaida(p, lado, true), limitado, ...(volta ? [volta] : [])].some(
+            (q) => Math.hypot(q.x - j.alvo.x, q.y - j.alvo.y) < 3 + folga,
+          );
         });
         assert.ok(perto, `${j.id} t=${s.t} alvo ${j.alvo.x},${j.alvo.y} nao bate com nenhuma fase`);
         conferidos++;

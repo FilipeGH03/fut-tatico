@@ -43,6 +43,8 @@ import { atacarAreaPeloLado } from './ia/ataque-area.js';
 import { abrirLinhasDePasse } from './ia/linha-passe.js';
 import { ordensDefensivas } from './ia/marcacao.js';
 import {
+  alvoAteALinha,
+  alvoDeVolta,
   alvoAtrasDaBola,
   alvosDoTime,
   recuaAtrasDaBola,
@@ -51,6 +53,7 @@ import {
   faseDoTime,
   jogadoresDeSaida,
   linhaDefensiva,
+  linhaDeImpedimento,
 } from './ia/posicionamento.js';
 import {
   PAUSA_GOL,
@@ -1342,6 +1345,14 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     const linhasAbertas = abrirLinhasDoPortador(fases, alvos);
     // B39 (D35): portador aberto no último terço → companheiros de ataque na grande área (têm prioridade sobre a linha de passe).
     const naAreaAdversaria = atacarAreaDoPortador(fases);
+    // B40 (D38): linha de impedimento de cada time (só com a bola rolando e fora das cobranças sem impedimento, B4).
+    const linhasImpedimento =
+      rolando && !pausa && !semImpedimento
+        ? {
+            casa: linhaDeImpedimento('casa', bola, atletas.filter((o) => o.time === 'visitante').map((o) => o.corpo)),
+            visitante: linhaDeImpedimento('visitante', bola, atletas.filter((o) => o.time === 'casa').map((o) => o.corpo)),
+          }
+        : null;
     const ordens = {
       casa: ordensDoTime('casa', alvos.casa, perseguidores),
       visitante: ordensDoTime('visitante', alvos.visitante, perseguidores),
@@ -1427,8 +1438,21 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         a.passagem = ordem.passagem;
         continue;
       }
-      const alvo = naAreaAdversaria.get(a.id) ?? linhasAbertas.get(a.id) ?? /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
+      let alvo = naAreaAdversaria.get(a.id) ?? linhasAbertas.get(a.id) ?? /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
+      // B40 (D38): com a bola rolando e o time em ataque, quem está sem a bola não fica além da linha de impedimento
+      // (alvo a 0,5 m antes dela; quem já está além volta). O portador e o goleiro ficam de fora.
+      let voltando = false;
+      if (linhasImpedimento && fases[a.time] === 'ataque' && a.id !== dono) {
+        const linha = linhasImpedimento[a.time];
+        alvo = alvoAteALinha(alvo, a.time, linha);
+        const volta = alvoDeVolta(a.corpo, alvo, a.time, linha);
+        if (volta) {
+          alvo = volta;
+          voltando = true;
+        }
+      }
       a.alvo = { x: alvo.x, y: alvo.y };
+      if (voltando) a.passagem = true;
       a.estado = a.id === dono ? 'com_bola' : fases[a.time] === 'transicao' ? 'transicao' : 'posicionando';
     }
     // D15: o alvo de todo jogador fica no campo com a margem (inclusive o de passagem, sem frenagem).
