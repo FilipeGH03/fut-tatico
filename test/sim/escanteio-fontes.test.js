@@ -333,3 +333,30 @@ test('cruzamento cortado pelo defensor: o passe fecha como interceptado e a bola
   assert.ok(cortados >= 12, `cruzamentos cortados: ${cortados} de 60`);
   assert.ok(escanteios >= 3, `escanteios por corte: ${escanteios} de 60`);
 });
+
+test('portador no lado do ultimo terco sem companheiro na area nao cruza: o passe escolhido nao e cruzamento (casa e visitante)', () => {
+  for (const time of ['casa', 'visitante']) {
+    const m = (x, y) => espelho({ x, y }, time);
+    const q = (num, x, y, f) => {
+      const p = m(x, y);
+      return J(num, p.x, p.y, f, time);
+    };
+    const a = (num, x, y, f) => {
+      const p = m(x, y);
+      return J(num, p.x, p.y, f, oposto(time));
+    };
+    const portador = q(7, 90, 8, 'ponta');
+    const esquema = structuredClone(criarEsquema('4-3-3').jogadores.find((j) => j.id === 7));
+    esquema.passes = [];
+    // Todos os companheiros longe da grande area adversaria (x <= 60 m do proprio campo).
+    const entrada = {
+      time,
+      portador,
+      esquema,
+      companheiros: [q(9, 50, 34, 'atacante'), q(10, 40, 40, 'ponta'), q(8, 60, 34, 'meia'), q(5, 30, 30, 'zagueiro')],
+      adversarios: [a(1, 104, 34, 'goleiro'), a(2, 96, 30, 'zagueiro'), a(3, 96, 38, 'zagueiro'), a(4, 92, 26, 'lateral'), a(6, 80, 34, 'volante')],
+    };
+    const d = decidirComBola(entrada);
+    assert.notEqual(d.opcao?.toque, 'cruzamento', `${time}: sem ninguem na area nao cruza (${d.tipo}, ${d.opcao?.toque})`);
+  }
+});
