@@ -18,6 +18,7 @@ import {
   tentarDominio,
 } from './ia/disputa.js';
 import { TEMPO_MIN_POSSE, TEMPO_PARADO_MAX, VELOCIDADE_PARADO, alvoDeConducao, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
+import { TOQUE_FOLGA_PRAZO, TOQUE_MAX, TOQUE_MIN, campoLivre, planejarToque } from './ia/conducao-rapida.js';
 import {
   ALCANCE_DEFESA,
   TEMPO_SEGURAR_GOLEIRO,
@@ -91,6 +92,11 @@ import {
  * pressão (D20): o adversário com a bola, em jogo ou na reposição, fica fora das
  * zonas. Disputa da bola
  * solta e reposição vêm antes de tudo isso.
+ *
+ * Condução em velocidade (B43, D41, `ia/conducao-rapida.js`): o jogador de linha que conduz com campo livre
+ * dá um toque rasteiro que põe a bola de 2 a 4 m à frente, corre até ela sem frear e a domina de novo. Durante o
+ * toque `bola.dono` é null, mas a posse segue com o time (`posse`), o jogador segue em `com_bola`, nada vira evento
+ * (nem passe, nem `recuperacao`) e retomar a própria bola não zera o relógio da posse nem o avanço (D44).
  *
  * Domínio, disputa e desarme (B7, `ia/disputa.js`): com a bola solta só o
  * jogador de linha mais próximo de cada time vai nela (`estado = "disputando"`,
@@ -238,6 +244,8 @@ import {
  * @property {(passe: PasseRegistrado) => boolean} registrarPasse registra o passe no toque; devolve true se o destinatário estava impedido (apita e dá tiro livre ao adversário)
  * @property {(chute: ChuteRegistrado) => void} registrarChute registra a finalização no toque
  * @property {{ t: number, id: string, tentativas: number, distancia: number }[]} espirros D24: cada erro de domínio do destinatário (instante, quem, tentativas no passe, distância à bola ao errar)
+ * @property {() => number} inicioPosse B43 (D44): instante (s) em que o dono atual começou a posse (a retomada do próprio toque curto não o muda)
+ * @property {() => { dist: number, t: number } | null} progresso B43 (D44): menor distância ao gol alcançada pelo dono atual e quando ela melhorou 1 m (B38), ou null
  */
 
 /** Passo de física (s). */
@@ -448,6 +456,13 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   /** B15: quem foi na bola solta na última decisão (histerese de escolherPerseguidores). */
   /** @type {Record<Time, string | null>} */
   let perseguidoresAnteriores = { casa: null, visitante: null };
+  /**
+   * B43 (D41): toque curto da condução em velocidade em andamento (a bola rola à frente de quem a conduzia, sem dono):
+   * quem deu o toque, o time (a posse segue com ele), se a bola já saiu do raio de controle dele (só então ele a retoma)
+   * e o instante até o qual ele pode retomá-la (o previsto no ensaio mais uma folga). null fora do toque.
+   * @type {{ id: string, time: Time, saiu: boolean, ate: number } | null}
+   */
+  let toque = null;
   // B10: quem começa com a bola já tem a posse; quem a acabou de perder começa em transição.
   atualizarMemoriaFases(memoriaFases, posse(), 0);
   if (inicio.perdeuPosse) memoriaFases.perdeu[inicio.perdeuPosse] = 0;
@@ -473,6 +488,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   /** Alvo de condução do dono decidido neste passo de IA (B8), ou null. */
   /** @type {{ x: number, y: number } | null} */
   let alvoConducao = null;
+  /** B43: a condução de `alvoConducao` tem campo livre à frente: o dono corre sem frear (passagem, D12). */
+  let conducaoLivre = false;
   /** Posição da bola no fim do passo anterior: ponta inicial do segmento que cruza a linha. */
   const ultima = { x: bola.x, y: bola.y, z: bola.z };
   // B16: a partida começa na fase `saida`: bola no centro e o cobrador (da casa) já com ela, como depois de um gol.
@@ -483,9 +500,18 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
 
   /** @returns {Time | null} */
   function posse() {
-    if (dono === null) return null;
+    if (dono === null) return toque ? toque.time : null;
     const a = atletas.find((x) => x.id === dono);
     return a ? a.time : null;
+  }
+
+  /**
+   * Quem leva a bola: o dono ou, durante o toque curto da condução em velocidade (B43), quem deu o toque.
+   * @returns {Atleta | null}
+   */
+  function portadorAtual() {
+    if (dono !== null) return atleta(dono);
+    return toque ? atleta(toque.id) : null;
   }
 
   /** @param {string} id */
@@ -580,6 +606,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   function iniciarReposicao(rep, cobradorFixo) {
     fase = rep.fase;
     escanteio = null;
+    toque = null;
     pousarBola(rep.x, rep.y);
     if (rep.fase === 'gol') {
       dono = null;
@@ -832,6 +859,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     passeNaSaida = false;
     cobradorDaSaida = null;
     escanteio = null;
+    toque = null;
     // Quem dá o toque não tenta dominar (nem vai atrás) a própria bola logo em seguida.
     proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
     semImpedimento = false;
@@ -857,6 +885,53 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     bola.quiques = 0;
     bola.vzImpacto = 0;
     if (mudouTime) emitir({ tipo: 'recuperacao', time: a.time, de: a.id, x: a.corpo.x, y: a.corpo.y });
+  }
+
+  /**
+   * B43 (D41): quem deu o toque curto da condução em velocidade alcançou a bola e volta a controlá-la. Não é domínio
+   * novo: sem evento (retomar a própria bola não é `recuperacao`), sem zerar `inicioPosse` (o relógio da posse e o
+   * avanço da B38 seguem contando desde o primeiro domínio, D44).
+   * @param {Atleta} a
+   */
+  function retomarToque(a) {
+    toque = null;
+    dono = a.id;
+    tentativasReceptor = 0;
+    bola.z = BOLA.raio;
+    bola.vz = 0;
+    bola.quiques = 0;
+    bola.vzImpacto = 0;
+  }
+
+  /**
+   * B43 (D41): o jogador de linha que conduz com campo livre à frente dá o toque curto: a bola sai rasteira rumo ao
+   * alvo da condução, sem dono, e ele corre atrás dela (`decidirAlvos`). A posse segue com o time e nada vira evento.
+   * @param {Atleta} a o portador
+   * @param {{ x: number, y: number }} alvo alvo da condução
+   * @param {ReadonlyArray<import('./ia/com-bola.js').JogadorIA>} adversarios
+   * @returns {boolean} true se deu o toque (senão ele conduz colada)
+   */
+  function tocarAdiante(a, alvo, adversarios) {
+    if (a.funcao === 'goleiro') return false;
+    const plano = planejarToque({
+      portador: paraIA(a),
+      alvo,
+      adversarios,
+      afastamento: TOQUE_MIN + (TOQUE_MAX - TOQUE_MIN) * aleatorio.proximo(),
+    });
+    if (!plano) return false;
+    tocar(a);
+    dono = null;
+    bola.x = a.corpo.x;
+    bola.y = a.corpo.y;
+    bola.z = BOLA.raio;
+    bola.vx = plano.direcao.x * plano.velocidade;
+    bola.vy = plano.direcao.y * plano.velocidade;
+    bola.vz = 0;
+    bola.quiques = 0;
+    bola.vzImpacto = 0;
+    toque = { id: a.id, time: a.time, saiu: false, ate: passos / TEMPO.fisicaHz + plano.tempo + TOQUE_FOLGA_PRAZO };
+    return true;
   }
 
   /**
@@ -901,6 +976,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    */
   function tentarDominios() {
     const t = passos / TEMPO.fisicaHz;
+    if (toque) {
+      // B43: o toque curto só é retomado depois de a bola sair do raio de controle; passado o prazo (barrado no caminho) vira disputa comum.
+      const dele = atleta(toque.id).corpo;
+      if (!toque.saiu && Math.hypot(dele.x - bola.x, dele.y - bola.y) > JOGADOR.raioControle) toque.saiu = true;
+      if (t > toque.ate) toque = null;
+    }
     const receptor = destinatarioDoPasse();
     const perto = atletas
       .map((a) => ({ a, d: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y) }))
@@ -923,7 +1004,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
               aleatorio,
             );
       if (ok) {
-        dominar(a);
+        if (toque && toque.id === a.id) retomarToque(a);
+        else dominar(a);
         return;
       }
       if (a.funcao === 'goleiro' && espalmar(a, velocidadeRelativa)) return;
@@ -998,11 +1080,14 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
 
   /**
    * D24: o destinatário (jogador de linha) do passe que ainda rola, ou null. Sem passe
-   * rolando, zera a marca de tentativa.
+   * rolando, zera a marca de tentativa (B43: a não ser no toque curto, em que o destinatário é quem o deu).
    * @returns {Atleta | null}
    */
   function destinatarioDoPasse() {
     if (!passePendente || passePendente.para === null || passePendente.para === passePendente.de) {
+      // B43 (D41): sem passe rolando, quem deu o toque curto da condução em velocidade é o "destinatário" da própria
+      // bola (domínio D24 a cada passo) depois que ela saiu do raio de controle dele.
+      if (toque && toque.saiu) return atleta(toque.id);
       tentativasReceptor = 0;
       return null;
     }
@@ -1019,12 +1104,15 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    * @param {Atleta} a
    */
   function espirrarBola(a) {
-    espirros.push({
-      t: passos / TEMPO.fisicaHz,
-      id: a.id,
-      tentativas: tentativasReceptor,
-      distancia: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y),
-    });
+    // B43: quem erra a retomada do próprio toque curto também espirra a bola, mas isso não é erro de passe (fora dos registros da D24).
+    if (!(toque && toque.id === a.id)) {
+      espirros.push({
+        t: passos / TEMPO.fisicaHz,
+        id: a.id,
+        tentativas: tentativasReceptor,
+        distancia: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y),
+      });
+    }
     const { vx, vy } = sortearEspirro(a.corpo, bola, aleatorio);
     bola.vx = vx;
     bola.vy = vy;
@@ -1034,6 +1122,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     bola.vzImpacto = 0;
     if (passePendente) passePendente.resultado = 'errado';
     passePendente = null;
+    toque = null;
     tentativasReceptor = 0;
     proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
   }
@@ -1166,6 +1255,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    */
   function agirComBola() {
     alvoConducao = null;
+    conducaoLivre = false;
+    // B43: bola solta do toque curto: nada a decidir, e o relógio da posse e o avanço seguem como estão (D44).
+    if (toque && dono === null && !pausa && fase === 'jogo') return;
     if (dono === null || pausa || fase !== 'jogo') {
       inicioParado = null;
       progresso = null;
@@ -1191,13 +1283,17 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       // B29 (D28): enquanto olha o jogo (TEMPO_MIN_POSSE) o jogador de linha já segue na direção da condução, em vez de parar.
       if (a.funcao !== 'goleiro' && !passeNaSaida && !(escanteio && escanteio.cobrador === a)) {
         alvoConducao = alvoDeConducao(a.time, paraIA(a), adversarios);
+        conducaoLivre = campoLivre(a.corpo, alvoConducao, adversarios);
       }
       return;
     }
     if (escanteio && escanteio.cobrador === a && cruzarEscanteio(a, adversarios)) return;
     const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios, passeObrigatorio: passeNaSaida, semProgresso });
     if (decisao.tipo === 'conduzir') {
+      // B43 (D41): com campo livre à frente o jogador de linha adianta a bola e corre até ela; senão conduz colada.
+      if (tocarAdiante(a, decisao.alvo, adversarios)) return;
       alvoConducao = decisao.alvo;
+      conducaoLivre = campoLivre(a.corpo, alvoConducao, adversarios);
       return;
     }
     const origem = { x: bola.x, y: bola.y };
@@ -1264,8 +1360,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     const abertas = new Map();
     const anteriores = linhasAnteriores;
     linhasAnteriores = new Map();
-    if (dono === null || pausa || fase !== 'jogo') return abertas;
-    const portador = atleta(dono);
+    const portador = portadorAtual();
+    if (!portador || pausa || fase !== 'jogo') return abertas;
     if (fases[portador.time] !== 'ataque') return abertas;
     const pontos = abrirLinhasDePasse({
       portador: { x: portador.corpo.x, y: portador.corpo.y },
@@ -1294,8 +1390,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     const pontosPorId = new Map();
     const anteriores = areasAnteriores;
     areasAnteriores = { casa: new Map(), visitante: new Map() };
-    if (dono === null || pausa || fase !== 'jogo') return pontosPorId;
-    const portador = atleta(dono);
+    const portador = portadorAtual();
+    if (!portador || pausa || fase !== 'jogo') return pontosPorId;
     if (fases[portador.time] !== 'ataque' || portador.funcao === 'goleiro') return pontosPorId;
     const pontos = atacarAreaPeloLado({
       time: portador.time,
@@ -1335,6 +1431,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
           Math.hypot(bola.vx, bola.vy) < VELOCIDADE_BOLA_PARADA ? perseguidoresAnteriores : undefined,
         )
       : { casa: null, visitante: null };
+    // B43 (D41): no toque curto da condução em velocidade, pelo time dele quem vai na bola é quem a tocou (D12, sem frenagem).
+    if (solta && toque) perseguidores[toque.time] = toque.id;
     // Passe rolando: pelo time do passe, quem vai na bola é o destinatário (D12, sem frenagem).
     if (solta && passePendente && passePendente.para !== null) {
       const receptor = atleta(passePendente.para);
@@ -1380,7 +1478,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       }
       if (perseguidores[a.time] === a.id) {
         a.alvo = pontoDeInterceptacao(a.corpo, bola);
-        a.estado = 'disputando';
+        // B43: quem corre atrás do próprio toque segue 'com_bola' (a posse é dele); os demais disputam.
+        a.estado = toque && toque.id === a.id ? 'com_bola' : 'disputando';
         a.passagem = true;
         continue;
       }
@@ -1423,6 +1522,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         // B8: o dono conduz para o espaço (chegada com freio: o alvo anda junto a cada decisão).
         a.alvo = { x: alvoConducao.x, y: alvoConducao.y };
         a.estado = 'com_bola';
+        a.passagem = conducaoLivre;
         continue;
       }
       const ordem = ordens[a.time].get(a.num);
@@ -1590,6 +1690,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       bola.vz = 0;
     } else {
       passoBola(bola, DT);
+      // B43 (B23): a bola do toque curto não passa das linhas (freia na linha, como o portador): o toque não manda a bola para fora.
+      if (toque) conterComBola(bola, MARGEM_PORTADOR_LINHA);
     }
     passos += 1;
     if (terminou()) fase = 'fim';
@@ -1647,6 +1749,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     registrarPasse,
     registrarChute,
     espirros,
+    inicioPosse: () => inicioPosse,
+    progresso: () => (progresso ? { dist: progresso.dist, t: progresso.t } : null),
   };
   return { sim, interno };
 }

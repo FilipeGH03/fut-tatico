@@ -8,6 +8,12 @@ import { TEMPO_PARADO_MAX } from '../../src/sim/ia/com-bola.js';
 /** B38 / B44: regra de avanço. Portador que anda sem ganhar 1 m rumo ao gol em 1,5 s decide (passa). */
 
 /**
+ * B43 (D41): um adversário parado a 2 m da reta do portador (refeito a cada passo): sem campo livre à frente o portador conduz colada,
+ * em vez de dar o toque curto (que o faria avançar e retomar a bola, e não é esta regra que o teste mede).
+ */
+const ADVERSARIO = [61.8, 36];
+
+/**
  * Casa com a bola no meio-campo (60, 34), todos longe da jogada (como em com-bola-conducao). O portador tem a
  * velocidade fixada a cada passo: a IA não consegue mudar o movimento, só a decisão.
  * @param {number} vx
@@ -20,6 +26,7 @@ function montar(vx, vy) {
   for (const j of sim.estado().jogadores) {
     let p;
     if (j.id === 'casa-8') p = [60, 34];
+    else if (j.id === 'visitante-5') p = ADVERSARIO;
     else if (j.time === 'casa') p = [4 + 2 * ic++, 2];
     else {
       p = [96 + (iv % 4) * 2, 66 - Math.floor(iv / 4) * 2];
@@ -30,13 +37,14 @@ function montar(vx, vy) {
   const corpo = interno.corpo('casa-8');
   Object.assign(interno.bola, { x: corpo.x, y: corpo.y });
   interno.dominar('casa-8');
-  return { sim, corpo, vx, vy };
+  return { sim, interno, corpo, vx, vy };
 }
 
 /** Roda até o primeiro passe do portador ou até `limite` s; devolve o instante do passe (ou null). */
-function primeiroPasse({ sim, corpo, vx, vy }, limite) {
+function primeiroPasse({ sim, corpo, vx, vy, interno }, limite) {
   while (!sim.terminou() && sim.estado().t < limite) {
     Object.assign(corpo, { vx, vy });
+    Object.assign(interno.corpo('visitante-5'), { x: ADVERSARIO[0], y: ADVERSARIO[1], vx: 0, vy: 0 });
     sim.passo();
     const passe = sim.eventos().find((e) => e.tipo === 'passe' && e.de === 'casa-8');
     if (passe) return passe.t;

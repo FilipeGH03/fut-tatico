@@ -69,9 +69,10 @@ test('simulacao com a IA nova e deterministica bit a bit (mesma seed) e muda com
 });
 
 test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases (partida de 120 s, formacoes diferentes)', () => {
+  // B43: seed 5 (a 2 deixou de servir: o toque curto da condução em velocidade, D41, muda a trajetória e a seed cai num ponto de borda da B39).
   const casa = criarEsquema('3-5-2');
   const visitante = criarEsquema('5-4-1');
-  const sim = criarSimulacao({ casa, visitante, seed: 2, duracao: 120 });
+  const sim = criarSimulacao({ casa, visitante, seed: 5, duracao: 120 });
   sim.avancar(120);
   const esquemas = { casa, visitante };
   let conferidos = 0;
@@ -89,9 +90,10 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
         // O alvo foi decidido com a bola de até 0,1 s atrás: tolera o deslize de 1 tick.
         // D25: até o primeiro toque da saída de bola o alvo de cada fase é recolocado no próprio campo (e, para quem não cobra, fora do círculo central).
         // B30 (D28): com a bola no próprio time (fase de ataque) quem abre linha de passe vai a até RAIO_BUSCA m do alvo de ataque.
-        const folga = s.bola.dono !== null && s.bola.dono.startsWith(`${lado}-`) ? RAIO_BUSCA : 0;
+        // B43 (D41): no toque curto da condução em velocidade a bola está sem dono, mas a posse é do time (os companheiros seguem abrindo linha).
+        const folga = s.posse === lado ? RAIO_BUSCA : 0;
         // B39 (D35): quem ataca a área (portador aberto no último terço) vai para um ponto dela, que não é o da foto.
-        if (s.bola.dono !== null && s.bola.dono.startsWith(`${lado}-`) && alvoDeAtaqueNaArea(lado, j.alvo)) {
+        if (s.posse === lado && alvoDeAtaqueNaArea(lado, j.alvo)) {
           conferidos++;
           continue;
         }

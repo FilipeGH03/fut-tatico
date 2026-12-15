@@ -257,13 +257,14 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
   // B30 (D28, companheiros abrem linha de passe) de 50 s para 70 s (aos 50 s visitante-9 fica a mais de 0,5 m do alvo; aos 70 s ninguém);
   // B38 (portador sem avanço decide) de 70 s para 75 s (aos 70 s casa-10 fica a 20 m do alvo; aos 75 s ninguém).
   // B39 (D35, escanteio sai do jogo) de 75 s para 95 s (aos 75 s casa-10 fica a 1,5 m do alvo; aos 95 s ninguém).
+  // B43 (D41, toque curto da condução em velocidade) de 95 s para 85 s (aos 70, 75 e 80 s algum jogador fica a mais de 0,5 m do alvo; aos 85 s ninguém).
   const { sim, interno } = criarNucleoBolaSolta({
     casa: criarEsquema('4-3-3'),
     visitante: retranca541(),
     seed: 42,
     duracao: 300,
   });
-  sim.avancar(95);
+  sim.avancar(85);
   for (let i = 0; i < 15 * 60; i++) {
     const dono = sim.estado().bola.dono;
     if (dono) interno.registrarChute({ de: dono, xDest: 60, yDest: 30 });

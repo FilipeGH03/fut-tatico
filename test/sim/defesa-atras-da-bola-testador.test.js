@@ -28,7 +28,8 @@ function defesasDaPartida(defensor, defende, seed) {
     sim.passo();
     if (i % 6 !== 5) continue;
     const e = sim.estado();
-    const adversarioComBola = e.fase === 'jogo' && e.bola.dono && e.bola.dono.startsWith(ataca);
+    // B43 (D41): no toque curto da condução em velocidade a bola está sem dono, mas a posse segue com o time que ataca.
+    const adversarioComBola = e.fase === 'jogo' && e.posse === ataca;
     if (!adversarioComBola) {
       desde = null;
       continue;
@@ -44,13 +45,13 @@ function aFrente(e, time) {
   return e.jogadores.filter((j) => j.time === time && j.funcao !== 'goleiro' && doGol(j.alvo.x, time) > limiteAtrasDaBola(bx) + 1e-6);
 }
 
-test('Retranca 5-4-1 em partida corrida (seeds 1 a 12, 300 s): bola no campo dela e na defesa, no maximo 1 de linha a frente da bola fora quem pressiona', () => {
+test('Retranca 5-4-1 em partida corrida (seeds 1 a 12, 300 s): bola no campo dela e na defesa, no maximo 1 de linha a frente da bola fora quem pressiona (ou vai na bola solta do toque, D36)', () => {
   let conferidos = 0;
   for (const defende of ['casa', 'visitante']) {
     for (const seed of SEEDS) {
       for (const e of defesasDaPartida(ESQUEMAS_PRONTOS.retranca541(), defende, seed)) {
         conferidos++;
-        const frente = aFrente(e, defende).filter((j) => j.estado !== 'pressionando');
+        const frente = aFrente(e, defende).filter((j) => j.estado !== 'pressionando' && j.estado !== 'disputando');
         assert.ok(frente.length <= 1, `${defende} seed ${seed} t=${e.t}: ${frente.map((j) => `${j.id} ${j.estado}`).join(', ')}`);
       }
     }
@@ -68,7 +69,7 @@ test('Pressao alta 4-4-2 em partida corrida (seeds 1 a 12): fora quem pressiona,
     for (const seed of SEEDS) {
       for (const e of defesasDaPartida(ESQUEMAS_PRONTOS.pressaoAlta442(), defende, seed)) {
         conferidos++;
-        const frente = aFrente(e, defende).filter((j) => j.estado !== 'pressionando');
+        const frente = aFrente(e, defende).filter((j) => j.estado !== 'pressionando' && j.estado !== 'disputando');
         assert.ok(frente.length <= n, `${defende} seed ${seed} t=${e.t}: ${frente.map((j) => `${j.id} ${j.estado}`).join(', ')}`);
       }
     }
@@ -78,11 +79,13 @@ test('Pressao alta 4-4-2 em partida corrida (seeds 1 a 12): fora quem pressiona,
 
 test('D32 em partida corrida: nenhum alvo de jogador de linha da Retranca fica a menos de PISO_RECUO da propria linha de fundo quando defende', () => {
   let conferidos = 0;
-  for (const seed of SEEDS.slice(0, 6)) {
-    for (const e of defesasDaPartida(ESQUEMAS_PRONTOS.retranca541(), 'casa', seed)) {
+  // B43 (D41): só com o portador na bola (a posse do toque curto tem a bola solta; com ela solta perto da linha de fundo a zona de
+  // marcação segue a bola e o piso da D32 só limita o recuo, não levanta o alvo) e nas 12 seeds, para manter o número de alvos.
+  for (const seed of SEEDS) {
+    for (const e of defesasDaPartida(ESQUEMAS_PRONTOS.retranca541(), 'casa', seed).filter((s) => s.bola.dono !== null)) {
       for (const j of e.jogadores.filter((p) => p.time === 'casa' && p.funcao !== 'goleiro')) {
         conferidos++;
-        assert.ok(j.alvo.x >= PISO_RECUO - 1e-6 || j.estado === 'pressionando', `seed ${seed} t=${e.t} ${j.id} alvo x ${j.alvo.x}`);
+        assert.ok(j.alvo.x >= PISO_RECUO - 1e-6 || j.estado === 'pressionando' || j.estado === 'disputando', `seed ${seed} t=${e.t} ${j.id} alvo x ${j.alvo.x}`);
       }
     }
   }

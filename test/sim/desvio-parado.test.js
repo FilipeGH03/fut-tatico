@@ -29,7 +29,8 @@ function longeDoAlvo(inicio) {
 // B38: a condução sem avanço muda a trajetória: só 75, 95, 100 e 110 s convergem (antes 60 a 90 s).
 // B39 (D35, escanteio sai do jogo) mudou a trajetória: de 55 a 140 s (de 5 em 5) convergem 65, 70, 80, 90, 95, 100, 105, 120 e 140 s; entram todos os de 60 a 110 s.
 // B40 (D38) mudou a trajetória: entre 50 e 120 s (de 5 em 5 até 105, depois 110 e 120) só 70, 80, 85, 95, 105, 110 e 120 s convergem.
-for (const inicio of [70, 80, 85, 95, 105, 110, 120]) {
+// B43 (D41, condução em velocidade) mudou a trajetória: entre 50 e 140 s (de 5 em 5) só 55, 60, 85, 115, 125, 130, 135 e 140 s convergem; ficam os sete primeiros.
+for (const inicio of [55, 60, 85, 115, 125, 130, 135]) {
   test(`convergência da seed 42 saindo de ${inicio} s: ninguém longe do alvo`, () => {
     assert.deepEqual(longeDoAlvo(inicio), []);
   });

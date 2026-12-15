@@ -625,7 +625,7 @@ export function alvoDeConducao(time, portador, adversarios) {
  * @param {Ponto} b
  * @returns {number}
  */
-function distanciaAoSegmento(p, a, b) {
+export function distanciaAoSegmento(p, a, b) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const c = dx * dx + dy * dy;

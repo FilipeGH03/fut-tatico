@@ -5,7 +5,7 @@ import { estaImpedido } from '../../src/sim/regras.js';
 /**
  * B40 (D38): mede, numa partida 4-3-3 x 4-4-2, quantas amostras de 0,1 s têm algum companheiro do portador em
  * posição de impedimento (estaImpedido de regras.js), quantos passes terminam em 'impedimento' e quantas finalizações saem.
- * Amostra válida: fase 'jogo' com a bola no pé de alguém, fora da janela de uma cobrança sem impedimento (lateral,
+ * Amostra válida: fase 'jogo' com a bola no pé de alguém (ou no toque curto dele, B43), fora da janela de uma cobrança sem impedimento (lateral,
  * escanteio ou tiro de meta, B4: da reposição até o passe ou chute que a cobra).
  * @param {number} seed
  * @param {number} [duracao]
@@ -25,9 +25,14 @@ export function medirImpedimento(seed, duracao = 300) {
   let amostras = 0;
   let impedidas = 0;
   for (const e of sim.historico()) {
-    if (e.fase !== 'jogo' || !e.bola.dono) continue;
+    if (e.fase !== 'jogo') continue;
     if (isentas.some(([ini, fim]) => e.t >= ini && e.t <= fim)) continue;
-    const portador = e.jogadores.find((j) => j.id === e.bola.dono);
+    // B43 (D41): no toque curto da condução em velocidade a bola está sem dono, mas a posse é do time e o portador segue 'com_bola'.
+    const portador = e.bola.dono
+      ? e.jogadores.find((j) => j.id === e.bola.dono)
+      : e.posse
+        ? e.jogadores.find((j) => j.time === e.posse && j.estado === 'com_bola')
+        : undefined;
     if (!portador) continue;
     amostras++;
     const adversarios = e.jogadores.filter((j) => j.time !== portador.time);
