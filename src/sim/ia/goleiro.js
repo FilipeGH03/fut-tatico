@@ -3,6 +3,7 @@
 import { BOLA, CAMPO, JOGADOR } from '../../nucleo/campo.js';
 import { limitar } from '../../nucleo/util.js';
 import { passoBola } from '../bola.js';
+import { velocidadeParaParar } from './disputa.js';
 
 /**
  * Goleiro (B9): posição, defesa e reposição. Funções puras: quem guarda o estado
@@ -21,6 +22,11 @@ import { passoBola } from '../bola.js';
  *   `goleiro` e cai com a velocidade da bola e com a distância dela ao goleiro.
  *   Defendeu: o goleiro segura a bola ({@link TEMPO_SEGURAR_GOLEIRO} s) e depois
  *   repõe (a IA com a bola, B8, faz o passe).
+ * - Espalmada ({@link espalmarChute}, B39, D35): chute forte ao alcance que o goleiro não
+ *   segura ({@link VELOCIDADE_ESPALMADA} m/s ou mais, em relação a ele) sai espalmado
+ *   com chance {@link PROB_ESPALMADA}: com {@link PROB_ESPALMADA_FUNDO} a bola vai
+ *   para a linha de fundo, fora das traves (escanteio de quem chutou); senão, para o lado,
+ *   dentro do campo. O goleiro toca na bola: o chute fecha como `defesa`.
  * - Dentro da própria grande área o goleiro com a bola não é desarmado
  *   ({@link naPropriaArea}).
  * - Com a bola na mão o goleiro não passa das linhas do campo
@@ -64,6 +70,23 @@ export const DEFESA_MAX = 0.95;
 export const VELOCIDADE_REFERENCIA_DEFESA = 40;
 /** Fração da chance que sobra com a bola no limite do alcance. */
 export const FATOR_DISTANCIA_MIN = 0.5;
+
+/**
+ * B39 (D35): chute forte que o goleiro alcança mas não segura sai espalmado. Velocidade mínima (m/s) da bola em
+ * relação ao goleiro, chance de espalmar (em vez de a bola seguir) e, espalmando, chance de a bola ir para a
+ * linha de fundo (fora das traves; senão sai para o lado, dentro do campo).
+ */
+export const VELOCIDADE_ESPALMADA = 15;
+export const PROB_ESPALMADA = 0.6;
+export const PROB_ESPALMADA_FUNDO = 0.6;
+/** Distância (m) além do poste, entre os dois valores (sorteada), em que a espalmada para a linha de fundo cruza a linha. */
+export const AFASTAR_POSTE_MIN = 1;
+export const AFASTAR_POSTE_MAX = 5;
+/** Distância (m) depois da linha de fundo em que a bola mandada para fora para. */
+export const MARGEM_ALEM_FUNDO = 1.5;
+/** Alcance (m) da espalmada para o lado, entre os dois valores (sorteado), a 45° do eixo do campo. */
+export const LADO_ESPALMADA_MIN = 5;
+export const LADO_ESPALMADA_MAX = 10;
 
 /** Tempo (s) que o goleiro segura a bola antes de repor. */
 export const TEMPO_SEGURAR_GOLEIRO = 1.5;
@@ -250,4 +273,66 @@ export function momentoDeDefender(goleiro, bola) {
   if (d > ALCANCE_DEFESA || bola.z > ALTURA_DEFESA) return false;
   if (d <= JOGADOR.raioControle) return true;
   return rx * (bola.vx - goleiro.vx) + ry * (bola.vy - goleiro.vy) >= 0;
+}
+
+/**
+ * B39 (D35): velocidade (rasteira, no referencial do campo) que leva a bola de `origem` até `destino` e a faz parar
+ * `alem` m depois dele, na mesma direção (`velocidadeParaParar`, D10). `time` é o time cujo gol está em x = 0 no
+ * referencial em que `origem` e `destino` foram dados: o visitante gira 180° e o vetor troca de sinal.
+ * @param {Time} time
+ * @param {Ponto} origem referencial do time (gol defendido em x = 0)
+ * @param {Ponto} destino referencial do time
+ * @param {number} alem m depois do destino
+ * @returns {{ vx: number, vy: number } | null} `null` se origem e destino coincidem
+ */
+export function velocidadeAte(time, origem, destino, alem) {
+  const dx = destino.x - origem.x;
+  const dy = destino.y - origem.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-9) return null;
+  const v = velocidadeParaParar(d + alem);
+  const giro = time === 'casa' ? 1 : -1;
+  return { vx: giro * (dx / d) * v, vy: giro * (dy / d) * v };
+}
+
+/**
+ * B39 (D35): ponto da linha de fundo (referencial do time, gol em x = 0) em que uma bola mandada para fora cruza a linha:
+ * a `afastar` m do poste, do lado `sinal` (1 = y maior que o meio, -1 = menor). Sempre fora das traves.
+ * @param {number} sinal
+ * @param {number} afastar m além do poste
+ * @returns {Ponto}
+ */
+export function pontoNoFundo(sinal, afastar) {
+  return { x: 0, y: CAMPO.largura / 2 + sinal * (CAMPO.golLargura / 2 + afastar) };
+}
+
+/**
+ * B39 (D35): a espalmada de um chute forte que o goleiro não segurou. Sorteia (gerador com seed, sempre quatro
+ * números) se espalma, para onde (fundo ou lado) e a distância do desvio, e devolve a velocidade rasteira que leva a
+ * bola até lá; a bola vai para o lado da trave em que já estava. Sem espalmar (ou com a bola abaixo da
+ * velocidade mínima) devolve `null` e a bola segue a física.
+ *
+ * Na espalmada para o fundo a bola cruza a linha de fundo entre {@link AFASTAR_POSTE_MIN} e {@link AFASTAR_POSTE_MAX} m
+ * além do poste ({@link pontoNoFundo}) e para 1,5 m depois dela: nunca entra no gol. Para o lado, anda
+ * {@link LADO_ESPALMADA_MIN}–{@link LADO_ESPALMADA_MAX} m a 45° do eixo do campo, para dentro dele.
+ *
+ * @param {object} p
+ * @param {Time} p.time time do goleiro
+ * @param {EstadoBola} p.bola bola real (não é alterada)
+ * @param {number} p.velocidadeRelativa m/s, bola em relação ao goleiro
+ * @param {Aleatorio} aleatorio
+ * @returns {{ vx: number, vy: number, vz: number, fundo: boolean } | null}
+ */
+export function espalmarChute({ time, bola, velocidadeRelativa }, aleatorio) {
+  const sorteioEspalma = aleatorio.proximo();
+  const sorteioFundo = aleatorio.proximo();
+  const afastar = aleatorio.entre(AFASTAR_POSTE_MIN, AFASTAR_POSTE_MAX);
+  const lado = aleatorio.entre(LADO_ESPALMADA_MIN, LADO_ESPALMADA_MAX);
+  if (velocidadeRelativa < VELOCIDADE_ESPALMADA || sorteioEspalma >= PROB_ESPALMADA) return null;
+  const b = espelhar(time, bola);
+  const sinal = b.y >= CAMPO.largura / 2 ? 1 : -1;
+  const fundo = sorteioFundo < PROB_ESPALMADA_FUNDO;
+  const destino = fundo ? pontoNoFundo(sinal, afastar) : { x: b.x + lado * Math.SQRT1_2, y: b.y + sinal * lado * Math.SQRT1_2 };
+  const v = velocidadeAte(time, b, destino, fundo ? MARGEM_ALEM_FUNDO : 0);
+  return v ? { vx: v.vx, vy: v.vy, vz: 0, fundo } : null;
 }

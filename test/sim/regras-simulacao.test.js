@@ -351,8 +351,9 @@ test('passe: resultado certo, interceptado e errado quando a bola é tocada de n
 test('chute: gol, fora, bloqueado e defesa', () => {
   // gol
   const a = nova();
-  a.interno.registrarChute({ de: 'casa-9', xDest: 105, yDest: 34 });
-  lancarBola(a.interno, { x: 100, y: 34, z: 1, vx: 25 });
+  // B39 (D35): chute forte no goleiro, que o alcança mas não segura, sai espalmado; o gol aqui vai no canto, longe do alcance dele.
+  a.interno.registrarChute({ de: 'casa-9', xDest: 105, yDest: 31 });
+  lancarBola(a.interno, { x: 100, y: 31, z: 1, vx: 25 });
   ate(a.sim, 'gol');
   assert.equal(porTipo(a.sim, 'chute')[0].resultado, 'gol');
   assert.equal(porTipo(a.sim, 'chute')[0].time, 'casa');

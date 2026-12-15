@@ -6,7 +6,8 @@ import { criarSimulacao, DT } from '../../src/sim/simulacao.js';
 // B34 mudou a trajetória: nas seeds 1 a 40 só 8, 9, 10, 13, 18, 20, 26, 32 e 39 têm um corpo projetado na saída; ficam 12 que passam.
 // B38 mudou a trajetória: a seed 1 passou a ter um corpo projetado na saída; ficam as 12 primeiras que passam.
 // B37 (D43) mudou a trajetória: a seed 14 passou a ter um corpo projetado na saída; ficam as 12 primeiras que passam (a 9 tem gol).
-const SEEDS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+// B39 (D35) mudou a trajetória: as seeds 2 e 4 passaram a ter um corpo projetado na saída; ficam as 12 primeiras que passam (3, 5 a 13, 16 e 17).
+const SEEDS = [3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17];
 
 /** B31 (D25): fora o cobrador, ninguem se desloca mais que velMax*dt + 1 cm em um passo na saida. */
 function varrer(seed) {

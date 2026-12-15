@@ -25,10 +25,12 @@ import {
   MARGEM_COM_BOLA,
   momentoDeDefender,
   naPropriaArea,
+  espalmarChute,
   pontoDeDefesa,
   posicaoGoleiro,
   tentarDefesa,
 } from './ia/goleiro.js';
+import { cortarCruzamento, ehCruzamento, podeCortar, probabilidadeCorte } from './ia/corte.js';
 import {
   alvosEscanteioAtaque,
   alvosEscanteioDefesa,
@@ -37,6 +39,7 @@ import {
   executarCruzamentoEscanteio,
   quedaPretendida,
 } from './ia/escanteio.js';
+import { atacarAreaPeloLado } from './ia/ataque-area.js';
 import { abrirLinhasDePasse } from './ia/linha-passe.js';
 import { ordensDefensivas } from './ia/marcacao.js';
 import {
@@ -112,6 +115,13 @@ import {
  * Linha de passe (B30, D28, `ia/linha-passe.js`): com a bola em jogo e o time em ataque, até 3 companheiros
  * mais próximos do portador (fora da linha defensiva e sem o goleiro) cuja linha até o alvo de posicionamento
  * passa a menos de 2 m de um adversário vão para um ponto de linha livre a até 10 m desse alvo.
+ *
+ * Escanteio sai do jogo (B39, D35): três fontes. (1) Ataque à área (`ia/ataque-area.js`): com o portador aberto no último
+ * terço, até 2 companheiros de ataque vão para a grande área adversária e o cruzamento pontua melhor
+ * (`BONUS_CRUZAMENTO`, `ia/com-bola.js`). (2) Corte (`ia/corte.js`): defensor de linha na própria área, a até 1,5 m do
+ * cruzamento em jogo, tenta cortá-lo; a bola cortada vai para a linha de fundo (escanteio do atacante) ou é afastada.
+ * (3) Espalmada (`espalmarChute`, `ia/goleiro.js`): chute forte ao alcance que o goleiro não segura sai espalmado, para
+ * o fundo (fora das traves) ou para o lado. Corte e espalmada contam como toque do defensor: o último toque é dele.
  *
  * Goleiro (B9, `ia/goleiro.js`): fica na linha entre a bola e o centro do próprio
  * gol, dentro da grande área, e com um chute adversário indo ao gol corre ao ponto
@@ -426,6 +436,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   /** B30: ponto de linha de passe que cada companheiro do portador tinha na última decisão, por id do esquema (histerese de abrirLinhasDePasse). */
   /** @type {Map<number, import('../nucleo/esquema.js').Ponto>} */
   let linhasAnteriores = new Map();
+  /** B39 (D35): quem já ia à área adversária na última decisão (histerese de atacarAreaPeloLado), por time. */
+  /** @type {Record<Time, Map<number, import('../nucleo/esquema.js').Ponto>>} */
+  let areasAnteriores = { casa: new Map(), visitante: new Map() };
   /** B15: quem cada marcador tinha por zona na última decisão (histerese de ordensDefensivas), por time. */
   /** @type {Record<Time, Map<number, number>>} */
   const zonasAnteriores = { casa: new Map(), visitante: new Map() };
@@ -443,6 +456,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   const espirros = [];
   /** Instante (s) a partir do qual cada jogador pode tentar outro desarme. */
   const proximoDesarme = new Map();
+  /** B39 (D35): instante (s) em que cada defensor pode tentar cortar um cruzamento de novo (cada tentativa é uma por `INTERVALO_TENTATIVA`). */
+  /** @type {Map<string, number>} */
+  const proximoCorte = new Map();
   /** Instante (s) em que o dono atual passou a ter a bola (B8: só passa ou chuta depois de `TEMPO_MIN_POSSE`). */
   let inicioPosse = 0;
   /** Instante (s) em que o dono atual parou com a bola (B20), ou null se ele está em movimento. */
@@ -895,6 +911,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         dominar(a);
         return;
       }
+      if (a.funcao === 'goleiro' && espalmar(a, velocidadeRelativa)) return;
       if (ehReceptor) tentativasReceptor += 1;
     }
     // Ninguém dominou e a bola já saiu do raio do destinatário que tentou: erro dele.
@@ -902,6 +919,53 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       if (noChao(bola)) espirrarBola(receptor);
       else errarDominioNoAr(receptor);
     }
+  }
+
+  /**
+   * B39 (D35): o goleiro não segurou um chute forte ao alcance: pode espalmá-lo (`espalmarChute`). Espalmou: o goleiro toca
+   * na bola (o chute fecha como `defesa`, sem `recuperacao`, e o último toque é dele, então a bola para fora pela linha de
+   * fundo é escanteio de quem chutou) e a bola sai para o fundo ou para o lado. Só vale para um chute (`chutePendente`) do adversário.
+   * @param {Atleta} a o goleiro
+   * @param {number} velocidadeRelativa m/s, bola em relação ao goleiro
+   * @returns {boolean} true se espalmou
+   */
+  function espalmar(a, velocidadeRelativa) {
+    if (!chutePendente || chutePendente.time === a.time) return false;
+    const e = espalmarChute({ time: a.time, bola, velocidadeRelativa }, aleatorio);
+    if (!e) return false;
+    tocar(a);
+    bola.vx = e.vx;
+    bola.vy = e.vy;
+    bola.vz = e.vz;
+    return true;
+  }
+
+  /**
+   * B39 (D35): com um cruzamento em jogo (passe pendente do toque `cruzamento`), os defensores de linha do time que defende
+   * (dentro da própria grande área, a até `ALCANCE_CORTE` m da bola) tentam cortá-lo, do mais perto ao mais longe, uma
+   * vez a cada `INTERVALO_TENTATIVA` cada um. Cortou: o defensor toca na bola (o passe fecha como `interceptado`, o último
+   * toque é dele) e a bola sai para a linha de fundo (escanteio do atacante) ou é afastada para dentro do campo.
+   * @returns {boolean} true se alguém cortou
+   */
+  function cortarCruzamentoEmVoo() {
+    if (!passePendente || !ehCruzamento(passePendente)) return false;
+    const atacante = passePendente.time;
+    const t = passos / TEMPO.fisicaHz;
+    const candidatos = atletas
+      .filter((a) => a.time !== atacante && a.funcao !== 'goleiro' && t >= (proximoCorte.get(a.id) ?? 0) && podeCortar(a.time, a.corpo, bola))
+      .map((a) => ({ a, d: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y) }))
+      .sort((p, q) => p.d - q.d);
+    for (const { a } of candidatos) {
+      proximoCorte.set(a.id, t + INTERVALO_TENTATIVA);
+      if (aleatorio.proximo() >= probabilidadeCorte(a.esquema.atributos.desarme)) continue;
+      const corte = cortarCruzamento({ time: a.time, bola }, aleatorio);
+      tocar(a);
+      bola.vx = corte.vx;
+      bola.vy = corte.vy;
+      bola.vz = corte.vz;
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -1203,6 +1267,35 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     return abertas;
   }
 
+  /**
+   * B39 (D35): com a bola em jogo e o time em ataque, se o portador está aberto no último terço, até 2 companheiros
+   * de ataque (atacante, ponta ou meia, fora da linha defensiva) vão para a grande área adversária (`ia/ataque-area.js`),
+   * para ele ter para quem cruzar. Senão devolve um mapa vazio.
+   * @param {Record<Time, 'ataque' | 'defesa' | 'transicao'>} fases
+   * @returns {Map<string, import('../nucleo/esquema.js').Ponto>} id do atleta → ponto (m)
+   */
+  function atacarAreaDoPortador(fases) {
+    /** @type {Map<string, import('../nucleo/esquema.js').Ponto>} */
+    const pontosPorId = new Map();
+    const anteriores = areasAnteriores;
+    areasAnteriores = { casa: new Map(), visitante: new Map() };
+    if (dono === null || pausa || fase !== 'jogo') return pontosPorId;
+    const portador = atleta(dono);
+    if (fases[portador.time] !== 'ataque' || portador.funcao === 'goleiro') return pontosPorId;
+    const pontos = atacarAreaPeloLado({
+      time: portador.time,
+      portador: { x: portador.corpo.x, y: portador.corpo.y },
+      companheiros: atletas
+        .filter((a) => a.time === portador.time && a !== portador)
+        .map((a) => ({ num: a.num, funcao: a.funcao, x: a.corpo.x, y: a.corpo.y })),
+      linhaDefensiva: linhasDefensivas[portador.time],
+      ativo: anteriores[portador.time].size > 0,
+    });
+    areasAnteriores[portador.time] = pontos;
+    for (const [num, p] of pontos) pontosPorId.set(`${portador.time}-${num}`, p);
+    return pontosPorId;
+  }
+
   /** IA de posicionamento: cada jogador vai para o alvo da fase do time. */
   function decidirAlvos() {
     const t = passos / TEMPO.fisicaHz;
@@ -1235,6 +1328,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     perseguidoresAnteriores = { casa: perseguidores.casa, visitante: perseguidores.visitante };
     // B30 (D28): com a bola em jogo e o time em ataque, os companheiros mais próximos do portador abrem linha de passe.
     const linhasAbertas = abrirLinhasDoPortador(fases, alvos);
+    // B39 (D35): portador aberto no último terço → companheiros de ataque na grande área (têm prioridade sobre a linha de passe).
+    const naAreaAdversaria = atacarAreaDoPortador(fases);
     const ordens = {
       casa: ordensDoTime('casa', alvos.casa, perseguidores),
       visitante: ordensDoTime('visitante', alvos.visitante, perseguidores),
@@ -1320,7 +1415,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         a.passagem = ordem.passagem;
         continue;
       }
-      const alvo = linhasAbertas.get(a.id) ?? /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
+      const alvo = naAreaAdversaria.get(a.id) ?? linhasAbertas.get(a.id) ?? /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
       a.alvo = { x: alvo.x, y: alvo.y };
       a.estado = a.id === dono ? 'com_bola' : fases[a.time] === 'transicao' ? 'transicao' : 'posicionando';
     }
@@ -1469,8 +1564,9 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       if (passos >= pausa.fim || (pausa.minimo !== undefined && passos >= pausa.minimo && pronta)) encerrarPausa();
     } else verificarSaida();
     if (!pausa && fase === 'jogo') {
-      if (dono === null) tentarDominios();
-      else tentarDesarmes(atleta(dono));
+      if (dono === null) {
+        if (!cortarCruzamentoEmVoo()) tentarDominios();
+      } else tentarDesarmes(atleta(dono));
     }
     ultima.x = bola.x;
     ultima.y = bola.y;

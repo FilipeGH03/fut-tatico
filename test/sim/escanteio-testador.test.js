@@ -7,6 +7,7 @@ import { criarBola, passoBola } from '../../src/sim/bola.js';
 import { PAUSA_ESCANTEIO_MAX, criarNucleoSimulacao, criarSimulacao } from '../../src/sim/simulacao.js';
 import { naPropriaArea } from '../../src/sim/ia/goleiro.js';
 import { oposto } from '../../src/sim/regras.js';
+import { escolherToque } from '../../src/sim/ia/com-bola.js';
 
 const L = CAMPO.comprimento;
 const W = CAMPO.largura;
@@ -87,34 +88,68 @@ test('escanteio: esquema com todos os jogadores de linha na mesma marca (todos a
   }
 });
 
-test('partida corrida: todo escanteio é cobrado dentro do prazo por quem o ganhou, e a mesma seed repete tudo (seeds 7 e 35, 600 s)', () => {
-  const rodar = (seed) => {
-    const sim = criarSimulacao({ casa: posse433(), visitante: retranca541(), cenario: 'partida', seed, duracao: 600 });
+// B39 (D35): a prova da partida corrida soma as seeds 1 a 12 (600 s, 4-3-3 x 4-4-2) com um minimo fixo, sem lista de
+// seeds escolhidas. A lista anterior (6, 10, 23, e antes [2, 3, 4, 6, 7], [10, 30]...) era trocada a cada mudanca de
+// trajetoria da IA, porque o escanteio era raro (3 em 12 partidas de 600 s, perto de 1 em 10 min no futebol real).
+// Agora o jogo gera escanteio de tres jeitos: o goleiro espalma chute forte, o ataque cruza mais na area quando chega
+// pelo lado e o defensor corta o cruzamento (escanteio-fontes.test.js prova cada um).
+const SEEDS_ESCANTEIO = Array.from({ length: 12 }, (_, i) => i + 1);
+const MIN_ESCANTEIOS = 6;
+// Medido em 12 seeds x 600 s com B39: 13 escanteios (8 de espalmada, 3 de corte, 2 de bola que sai de outro jeito), 42 cruzamentos
+// e 17 gols; a base sem B39 tinha 3 escanteios, 12 cruzamentos e 8 gols (nas seeds 13 a 36 o total de gols foi 21 contra 34 da base).
+const MIN_CRUZAMENTOS = 24;
+const MAX_GOLS = 24;
+
+let varredura = null;
+/** Roda uma vez (e guarda) as 12 partidas de 600 s que as provas abaixo somam. */
+function rodarVarredura() {
+  if (varredura) return varredura;
+  varredura = SEEDS_ESCANTEIO.map((seed) => {
+    const sim = criarSimulacao({ casa: criarEsquema('4-3-3'), visitante: criarEsquema('4-4-2'), cenario: 'partida', seed, duracao: 600 });
     sim.avancar(600);
-    return { ev: sim.eventos(), est: sim.estado() };
-  };
+    return { seed, ev: sim.eventos() };
+  });
+  return varredura;
+}
+
+test('partida corrida: a soma de escanteios das seeds 1 a 12 (4-3-3 x 4-4-2, 600 s) chega a 6 e todo escanteio é cobrado dentro do prazo por quem o ganhou', () => {
   let total = 0;
-  // Escanteio é raro na partida corrida: a soma das seeds tem que dar ao menos 2. B33 (D31/D32, defesa atrás da
-  // linha da bola) zerou os de 2 e 4; entram 6 (escanteio até a D32), 3 e 7 (um cada com a D32). B29 (D28, condução
-  // para o espaço) mudou a trajetória de novo: nas seeds 1 a 40 só 10 e 30 tinham escanteio (um cada). B23 (condução
-  // não passa da lateral) mudou a trajetória mais uma vez: agora, nas seeds 1 a 40, 2, 11, 20, 29 e 39 (um cada).
-  // B30 (D28, companheiros abrem linha de passe) mudou a trajetória outra vez: nas seeds 1 a 36 só 7, 17, 34 e 35 têm escanteio (um cada).
-  // B31 (sem teletransporte na saída depois do gol) mudou a trajetória: nas seeds 1 a 60 só 7 e 35 têm escanteio (um cada).
-  // B32 (espirro só com bola rasteira, D24) mudou a trajetória: nas seeds 1 a 40 agora só 20, 28 e 35 têm escanteio (um cada).
-  // B34 (desvio de companheiro parado no jogo todo) mudou a trajetória: nas seeds 1 a 40 agora só 10, 13 (dois), 21, 23 e 31 têm escanteio.
-  // B37 (D43, recuo atrás da bola em metros) mudou a trajetória: nas seeds 1 a 40 só 6, 10, 23 e 36 têm escanteio (um cada).
-  for (const seed of [6, 10, 23]) {
-    const { ev } = rodar(seed);
+  const porSeed = [];
+  for (const { seed, ev } of rodarVarredura()) {
+    let n = 0;
     ev.forEach((e, i) => {
       if (e.tipo !== 'escanteio') return;
-      total += 1;
+      n += 1;
       const depois = ev.slice(i + 1).find((x) => x.tipo === 'passe' || x.tipo === 'chute');
       if (!depois) return; // fim da partida antes da cobrança
       assert.equal(depois.time, e.time, `seed ${seed}: primeiro toque é de quem cobra`);
       assert.ok(depois.t - e.t <= PAUSA_ESCANTEIO_MAX + 0.5, `seed ${seed}: cobrança ${depois.t - e.t} s depois`);
     });
+    porSeed.push(n);
+    total += n;
   }
-  assert.ok(total >= 2, `escanteios na partida: ${total}`);
+  assert.ok(total >= MIN_ESCANTEIOS, `escanteios por seed: ${porSeed.join(', ')} (total ${total}, mínimo ${MIN_ESCANTEIOS})`);
+});
+
+test('partida corrida: o ataque cruza mais (>= 24 cruzamentos nas seeds 1 a 12) sem disparar os gols (<= 24; base 8) (B39, D35)', () => {
+  let cruzamentos = 0;
+  let gols = 0;
+  for (const { ev } of rodarVarredura()) {
+    for (const e of ev) {
+      if (e.tipo === 'gol') gols += 1;
+      if (e.tipo === 'passe' && e.xDest !== null && escolherToque(e.time, { x: e.x, y: e.y }, { x: e.xDest, y: e.yDest }) === 'cruzamento') cruzamentos += 1;
+    }
+  }
+  assert.ok(cruzamentos >= MIN_CRUZAMENTOS, `cruzamentos: ${cruzamentos}`);
+  assert.ok(gols <= MAX_GOLS, `gols: ${gols}`);
+});
+
+test('partida corrida: a mesma seed repete tudo (seed 7, 600 s)', () => {
+  const rodar = (seed) => {
+    const sim = criarSimulacao({ casa: posse433(), visitante: retranca541(), cenario: 'partida', seed, duracao: 600 });
+    sim.avancar(600);
+    return { ev: sim.eventos(), est: sim.estado() };
+  };
   assert.deepEqual(rodar(7), rodar(7));
 });
 

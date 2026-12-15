@@ -19,7 +19,7 @@ import { criarEsquema, FORMACOES, paraMetros } from '../../src/nucleo/esquema.js
 import { ESQUEMAS_PRONTOS, retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
-import { alvosComSaida } from '../fixtures/alvos.js';
+import { alvoDeAtaqueNaArea, alvosComSaida } from '../fixtures/alvos.js';
 
 const EPS = 1e-9;
 const L = CAMPO.comprimento;
@@ -334,6 +334,8 @@ test('simulacao: ao perder a posse a casa usa a foto de transicao por N s e depo
       // Dono da bola, quem vai na bola solta (B7, 'disputando') e quem marca, pressiona ou cobre (B6) não seguem a foto da fase.
       // O goleiro tem a posição própria da B9 (ia/goleiro.js).
       if (j.id === e.bola.dono || j.funcao === 'goleiro' || ['disputando', 'marcando', 'pressionando', 'cobrindo'].includes(j.estado)) continue;
+      // B39 (D35): com o portador aberto no último terço, companheiros de ataque vão para a grande área adversária.
+      if (fase === 'ataque' && alvoDeAtaqueNaArea(time, j.alvo)) continue;
       assert.deepEqual(j.alvo, alvos.get(j.num), `${j.id} (t=${e.t}) fora do alvo de ${fase}`);
       assert.equal(j.estado, estado, `${j.id} (t=${e.t})`);
     }

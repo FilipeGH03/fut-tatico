@@ -120,6 +120,13 @@ export const PESO_DISTANCIA = 0.05;
 export const DIST_IDEAL = Object.freeze({ passeCurto: 25, lancamento: 38, cruzamento: 32 });
 /** Pontos tirados do passe pelo alto (menos preciso que o rasteiro). */
 export const PENALIDADE_AEREO = 0.15;
+/**
+ * Cruzamento (B39, D35): quem chega pelo lado do último terço com companheiro na grande área cruza mais. O cruzamento
+ * ganha {@link BONUS_CRUZAMENTO} pontos e o risco de interceptação pesa {@link PESO_RISCO_CRUZAMENTO} em vez de
+ * {@link PESO_RISCO}: a área é sempre disputada, o risco medido no ponto de queda já é alto e o ataque cruza assim mesmo.
+ */
+export const BONUS_CRUZAMENTO = 0.35;
+export const PESO_RISCO_CRUZAMENTO = 0.5;
 
 /** Faixa (m) do próprio gol em que o recuo é punido (medida a partir da linha de fundo, no destino do passe). */
 export const ZONA_RECUO = 25;
@@ -477,7 +484,8 @@ export function pontuarPasses({ time, portador, esquema, companheiros, adversari
       PESO_SETA * (seta ? seta.peso : 0) +
       PESO_ESTILO * estilo +
       PESO_PROGRESSAO * progressao -
-      PESO_RISCO * risco -
+      (toque === 'cruzamento' ? PESO_RISCO_CRUZAMENTO : PESO_RISCO) * risco +
+      (toque === 'cruzamento' ? BONUS_CRUZAMENTO : 0) -
       PESO_DISTANCIA * Math.max(0, distancia - DIST_IDEAL[toque]) -
       (toque === 'passeCurto' ? 0 : PENALIDADE_AEREO) -
       PESO_RECUO * noRecuo -

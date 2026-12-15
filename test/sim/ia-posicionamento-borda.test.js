@@ -13,7 +13,7 @@ import { RAIO_BUSCA } from '../../src/sim/ia/linha-passe.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
-import { alvosComSaida } from '../fixtures/alvos.js';
+import { alvoDeAtaqueNaArea, alvosComSaida } from '../fixtures/alvos.js';
 
 
 const L = CAMPO.comprimento;
@@ -87,6 +87,11 @@ test('simulacao: nos passos de IA cada nao-dono tem o alvo de uma das tres fases
         // D25: até o primeiro toque da saída de bola o alvo de cada fase é recolocado no próprio campo (e, para quem não cobra, fora do círculo central).
         // B30 (D28): com a bola no próprio time (fase de ataque) quem abre linha de passe vai a até RAIO_BUSCA m do alvo de ataque.
         const folga = s.bola.dono !== null && s.bola.dono.startsWith(`${lado}-`) ? RAIO_BUSCA : 0;
+        // B39 (D35): quem ataca a área (portador aberto no último terço) vai para um ponto dela, que não é o da foto.
+        if (s.bola.dono !== null && s.bola.dono.startsWith(`${lado}-`) && alvoDeAtaqueNaArea(lado, j.alvo)) {
+          conferidos++;
+          continue;
+        }
         const perto = opcoes.some((o) => {
           const p = o.get(j.num);
           return [p, restringirNaSaida(p, lado, false), restringirNaSaida(p, lado, true)].some((q) => Math.hypot(q.x - j.alvo.x, q.y - j.alvo.y) < 3 + folga);

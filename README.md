@@ -43,6 +43,16 @@ Na fase `defesa` (depois dos 3 s de transição), o alvo de cada jogador de linh
 
 Da marcação até a cobrança, cada jogador do time que cobra vai para o lugar da sua marca `escanteio` (D27; sem o campo, o padrão pela função): `area` se espalha na grande área (primeiro pau, segundo pau, marca do pênalti, pequena área e outros pontos, a 4 m ou mais uns dos outros), `entrada` na meia-lua e `fica` guarda o contra-ataque, fora da área. O time que defende marca por zona na própria grande área com todos os jogadores de linha, menos até 2 atacantes que ficam perto do meio-campo. Os lugares de cada grupo são casados com os jogadores pela ordem em y, para ninguém cruzar o caminho do outro (`src/sim/ia/escanteio.js`). Como o caminho é reto, quem tem alguém na frente contorna pela direita (ou pela esquerda, se a direita estiver ocupada) e quem fica travado, sem chegar 0,5 m mais perto em 1 s, dá voltas cada vez maiores e, se ainda assim não chegar, vai direto ao lugar. A bola espera parada de 1 s até 25 s: sai quando todos chegaram (no fim do prazo, quem faltar vai para o lugar). A cobrança é um cruzamento alto (25°) para o lugar do companheiro `area` mais livre (sem nenhum, o `entrada` mais livre), com a queda pretendida entre 7 m e 13 m da linha de fundo; vira um evento `passe`.
 
+## Escanteio sai do jogo
+
+O escanteio não depende só de a bola sair por acaso: o jogo o gera de três jeitos (D35), cada um com a sua função pura e o seu teste em `test/sim/escanteio-fontes.test.js`.
+
+- **Goleiro espalma** (`espalmarChute`, `src/sim/ia/goleiro.js`): chute forte (15 m/s ou mais em relação ao goleiro) ao alcance dele que ele não segura é espalmado com chance de 60%. Em 60% das espalmadas a bola vai para a linha de fundo, cruzando-a fora das traves (nunca vira gol); no resto, sai para o lado e continua em jogo. O goleiro toca na bola: o chute fecha como `defesa` e a bola que sai pelo fundo é escanteio de quem chutou.
+- **Ataque cruza mais na área** (`atacarAreaPeloLado`, `src/sim/ia/ataque-area.js`, e `pontuarPasses`, `src/sim/ia/com-bola.js`): com o portador aberto no último terço (x ≥ 70 m, a 14 m ou mais do meio em y), até 2 companheiros de ataque (atacante, ponta ou meia, fora da linha defensiva) vão para a grande área adversária (marca do pênalti e segundo pau). O cruzamento ganha 0,35 ponto e o risco de interceptação pesa 0,5 em vez de 1,2 (a área é sempre disputada).
+- **Defensor corta o cruzamento** (`cortarCruzamento`, `src/sim/ia/corte.js`): com um cruzamento em jogo, o jogador de linha do time que defende, dentro da própria grande área, a até 1,5 m da bola e com ela a até 3 m de altura, tenta cortar (45% com `desarme` 0,5, ±0,4 por ponto de `desarme`). Cortou: o passe fecha como `interceptado` e, em 50% dos cortes, a bola vai para a linha de fundo fora das traves (escanteio do atacante); senão é afastada para dentro do campo.
+
+Em 12 seeds × 600 s (4-3-3 × 4-4-2) o jogo passou de 3 para 13 escanteios (8 de espalmada, 3 de corte, 2 de outros jeitos) e de 12 para 42 cruzamentos; os gols foram de 8 para 17 nessas seeds e de 34 para 21 nas seeds 13 a 36 (sem disparar).
+
 ## Regras
 
 - `src/nucleo`, `src/sim` e `src/analise` não usam DOM nem `localStorage`.
