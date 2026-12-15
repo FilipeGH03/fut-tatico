@@ -5,6 +5,7 @@ import { distanciaParadaBola, tempoBola, tempoChegada } from '../../nucleo/cinem
 import { limitar, limitar01, limitarAoCampoMetros } from '../../nucleo/util.js';
 import { ARRASTO_K as K, criarBola, lancar, passoBola } from '../bola.js';
 import { estaImpedido, xAtaque } from '../regras.js';
+import { bonusConducao, bonusPasse } from './progressao.js';
 import { ANTECIPACAO_PROFUNDIDADE, pontoAdiantado } from './quebra-linha.js';
 
 /**
@@ -73,6 +74,8 @@ import { ANTECIPACAO_PROFUNDIDADE, pontoAdiantado } from './quebra-linha.js';
  *   passa para o melhor companheiro mesmo abaixo do limiar (chute perto do gol continua valendo)
  * @property {boolean} [passeObrigatorio] saída de bola (B16): o primeiro toque é um passe para o melhor
  *   companheiro, sem chute nem condução (como o goleiro)
+ * @property {number} [progressao] B42 (D40): `time.progressao` (0-1, padrão 0); o passe que ganha terreno e o passo da
+ *   condução que avança ganham bônus proporcional a ela ({@link bonusPasse}, {@link bonusConducao}); com 0 nada muda
  * @property {{ id: string, destino: Ponto }} [corrida] B41 (D39): o companheiro que corre para quebrar a linha de
  *   impedimento e o ponto de trás da linha para onde ele corre; o passe para ele mira o ponto adiante da corrida
  *   ({@link miraEmProfundidade}) e ganha {@link BONUS_PROFUNDIDADE}
@@ -491,7 +494,7 @@ export function miraEmProfundidade(time, origem, corredor, destino) {
  * @param {EntradaComBola} entrada
  * @returns {OpcaoPasse[]}
  */
-export function pontuarPasses({ time, portador, esquema, companheiros, adversarios, corrida }) {
+export function pontuarPasses({ time, portador, esquema, companheiros, adversarios, corrida, progressao = 0 }) {
   const origem = { x: portador.x, y: portador.y };
   /** @type {OpcaoPasse[]} */
   const opcoes = [];
@@ -508,7 +511,7 @@ export function pontuarPasses({ time, portador, esquema, companheiros, adversari
     const distancia = Math.hypot(alvo.x - origem.x, alvo.y - origem.y);
     const seta = esquema.passes.find((p) => p.para === c.num);
     const estilo = toque === 'passeCurto' ? esquema.estilo.passeCurto : esquema.estilo.lancamento;
-    const progressao = limitar(xAtaque(time, alvo.x) - xAtaque(time, origem.x), -PROGRESSAO_MAX, PROGRESSAO_MAX);
+    const avanco = limitar(xAtaque(time, alvo.x) - xAtaque(time, origem.x), -PROGRESSAO_MAX, PROGRESSAO_MAX);
     const risco = riscoDoPasse(toque, origem, alvo, adversarios);
     const recuo = limitar(xAtaque(time, origem.x) - xAtaque(time, alvo.x), 0, PROGRESSAO_MAX);
     const noRecuo = xAtaque(time, alvo.x) <= ZONA_RECUO ? (recuo / PROGRESSAO_MAX) : 0;
@@ -516,7 +519,8 @@ export function pontuarPasses({ time, portador, esquema, companheiros, adversari
       BASE_PASSE +
       PESO_SETA * (seta ? seta.peso : 0) +
       PESO_ESTILO * estilo +
-      PESO_PROGRESSAO * progressao +
+      PESO_PROGRESSAO * avanco +
+      bonusPasse(progressao, avanco) +
       (correndo ? BONUS_PROFUNDIDADE : 0) -
       (toque === 'cruzamento' ? PESO_RISCO_CRUZAMENTO : PESO_RISCO) * risco +
       (toque === 'cruzamento' ? BONUS_CRUZAMENTO : 0) -
@@ -597,7 +601,7 @@ export function decidirComBola(entrada) {
   if (opcoes.length > 0 && (passeObrigatorio || entrada.semProgresso === true || opcoes[0].pontuacao >= LIMIAR_PASSE)) {
     return { tipo: 'passe', opcao: opcoes[0] };
   }
-  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios);
+  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios, entrada.progressao);
   // B20: parou num canto sem saída (a melhor condução não o leva a lugar nenhum): passa para o melhor, mesmo abaixo do limiar.
   const parado = Math.hypot(portador.vx, portador.vy) < VELOCIDADE_PARADO;
   if (opcoes.length > 0 && parado && Math.hypot(melhor.x - portador.x, melhor.y - portador.y) < DESLOC_MIN_CONDUCAO) {
@@ -645,10 +649,11 @@ function passeDeReserva({ time, portador, companheiros }) {
  * @param {Time} time
  * @param {Ponto} portador
  * @param {ReadonlyArray<Ponto>} adversarios
+ * @param {number} [progressao] B42 (D40): `time.progressao` (0-1); soma {@link bonusConducao} à nota de cada direção
  * @returns {Ponto}
  */
-export function alvoDeConducao(time, portador, adversarios) {
-  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios);
+export function alvoDeConducao(time, portador, adversarios, progressao = 0) {
+  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios, progressao);
   return melhorQueSai ?? melhor;
 }
 
@@ -674,9 +679,10 @@ export function distanciaAoSegmento(p, a, b) {
  * @param {Time} time
  * @param {Ponto} portador
  * @param {ReadonlyArray<Ponto>} adversarios
+ * @param {number} [progressao] B42 (D40): `time.progressao` (0-1), padrão 0
  * @returns {{ melhor: Ponto, melhorQueSai: Ponto | null }}
  */
-function avaliarConducao(time, portador, adversarios) {
+function avaliarConducao(time, portador, adversarios, progressao = 0) {
   const base = time === 'casa' ? 0 : Math.PI;
   /** @type {Ponto} */
   let melhor = { x: portador.x, y: portador.y };
@@ -715,7 +721,8 @@ function avaliarConducao(time, portador, adversarios) {
       (0.5 * avanco) / PASSO_CONDUCAO +
       espaco / ESPACO_MAX +
       (PESO_HORIZONTE * espacoLonge) / ESPACO_MAX +
-      pesoAfastar * afastar;
+      pesoAfastar * afastar +
+      bonusConducao(progressao, avanco);
     if (nota > melhorNota + 1e-12) {
       melhorNota = nota;
       melhor = p;

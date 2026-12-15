@@ -1,7 +1,7 @@
 // @ts-check
 
 import { CAMPO } from '../../nucleo/campo.js';
-import { limitarAoCampoMetros } from '../../nucleo/util.js';
+import { limitar01, limitarAoCampoMetros } from '../../nucleo/util.js';
 import { estaImpedido, xAtaque } from '../regras.js';
 import { linhaLivre } from './linha-passe.js';
 
@@ -40,6 +40,9 @@ import { linhaLivre } from './linha-passe.js';
  * @property {ReadonlyArray<JogadorCorrida>} companheiros sem o portador
  * @property {ReadonlyArray<JogadorCorrida>} adversarios os 11, com o goleiro
  * @property {number} linha {@link linhaDeImpedimento} do time (m no eixo de ataque)
+ * @property {number} [progressao] B42 (D40): `time.progressao` (0-1, padrão 0); com ela a corrida é mais frequente: o
+ *   corredor parte de até {@link DIST_LINHA_MAX} + {@link DIST_LINHA_EXTRA}·p m da linha e o portador pede
+ *   {@link FOLGA_PORTADOR} − {@link FOLGA_PORTADOR_MENOS}·p m de folga
  *
  * @typedef {object} Corrida
  * @property {string} id quem corre
@@ -50,8 +53,12 @@ import { linhaLivre } from './linha-passe.js';
 export const FUNCOES_CORREDOR = Object.freeze(['atacante', 'ponta']);
 /** O corredor só parte a até esta distância (m) da linha de impedimento. */
 export const DIST_LINHA_MAX = 3;
+/** B42 (D40): com progressão 1 o corredor parte de até {@link DIST_LINHA_MAX} + isto (m) da linha; entre 0 e 1, linear. */
+export const DIST_LINHA_EXTRA = 3;
 /** O portador precisa estar sem adversário a menos desta distância (m). */
 export const FOLGA_PORTADOR = 3;
+/** B42 (D40): com progressão 1 a folga do portador é {@link FOLGA_PORTADOR} menos isto (m); entre 0 e 1, linear. */
+export const FOLGA_PORTADOR_MENOS = 1;
 /** Duração máxima (s) da corrida sem passe. */
 export const DURACAO_CORRIDA = 1.5;
 /** O destino da corrida fica este tanto (m) atrás da linha de impedimento (rumo ao gol adversário). */
@@ -125,11 +132,14 @@ export function destinoDaCorrida(time, corpo, portador, linha) {
  * @param {EntradaCorrida} entrada
  * @returns {Corrida | null}
  */
-export function escolherCorredor({ time, portador, companheiros, adversarios, linha }) {
+export function escolherCorredor({ time, portador, companheiros, adversarios, linha, progressao = 0 }) {
+  const p = limitar01(progressao);
+  const distMax = DIST_LINHA_MAX + DIST_LINHA_EXTRA * p;
+  const folga = FOLGA_PORTADOR - FOLGA_PORTADOR_MENOS * p;
   if (!Number.isFinite(linha) || CAMPO.comprimento - FUNDO_MAX - linha < ESPACO_MIN) return null;
   if (xAtaque(time, portador.x) <= CAMPO.comprimento / 2 || !deFrente(time, portador)) return null;
   for (const a of adversarios) {
-    if (Math.hypot(a.x - portador.x, a.y - portador.y) < FOLGA_PORTADOR) return null;
+    if (Math.hypot(a.x - portador.x, a.y - portador.y) < folga) return null;
   }
   /** @type {JogadorCorrida | null} */
   let melhor = null;
@@ -137,7 +147,7 @@ export function escolherCorredor({ time, portador, companheiros, adversarios, li
   for (const c of companheiros) {
     if (!FUNCOES_CORREDOR.includes(c.funcao) || estaImpedido(time, portador, c, adversarios)) continue;
     const falta = linha - xAtaque(time, c.x);
-    if (falta > DIST_LINHA_MAX || falta < -1e-9) continue;
+    if (falta > distMax || falta < -1e-9) continue;
     if (falta < menor - 1e-9 || (Math.abs(falta - menor) <= 1e-9 && melhor !== null && c.num < melhor.num)) {
       menor = falta;
       melhor = c;

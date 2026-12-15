@@ -43,6 +43,7 @@ import {
 import { atacarAreaPeloLado } from './ia/ataque-area.js';
 import { corridaAcabou, escolherCorredor } from './ia/quebra-linha.js';
 import { abrirLinhasDePasse } from './ia/linha-passe.js';
+import { alvoAdiantado, progressaoDoTime, tetoDePosse } from './ia/progressao.js';
 import { ordensDefensivas } from './ia/marcacao.js';
 import {
   alvoAteALinha,
@@ -299,8 +300,6 @@ const APERTO_MAX = 2;
 const VELOCIDADE_PARADO_DESVIO = 1;
 /** B38: avanço mínimo (m) rumo ao gol adversário que conta como progresso do portador. */
 const PROGRESSO_MIN = 1;
-/** B38: posse máxima (s) de um jogador de linha conduzindo, mesmo avançando: depois disso ele decide (passa). */
-const POSSE_MAX = 6;
 /** B34: a que distância (m) do próprio alvo um corpo parado conta como assentado. */
 const DIST_ASSENTADO_DESVIO = 2;
 /** B34: folga (m) da linha do campo para o ponto do desvio. */
@@ -441,6 +440,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   const memoriaFases = criarMemoriaFases();
   /** D31: quem fica à frente da bola para a saída quando o time defende (fixo: depende só do esquema). */
   /** @type {Record<Time, Set<number>>} */
+  /** B42 (D40): `time.progressao` de cada time (0 em esquema sem o campo). */
+  const progressoes = { casa: progressaoDoTime(esquemas.casa), visitante: progressaoDoTime(esquemas.visitante) };
   const deSaida = { casa: jogadoresDeSaida(esquemas.casa), visitante: jogadoresDeSaida(esquemas.visitante) };
   /** B30: quem forma a linha defensiva de cada time (não sai dela para abrir linha de passe; fixo: depende só do esquema). */
   /** @type {Record<Time, Set<number>>} */
@@ -1297,6 +1298,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       companheiros: atletas.filter((o) => o.time === portador.time && o !== portador).map((o) => paraIA(o)),
       adversarios: atletas.filter((o) => o.time !== portador.time).map((o) => paraIA(o)),
       linha: linhas[portador.time],
+      progressao: progressoes[portador.time],
     });
     if (escolhido) corrida = { id: escolhido.id, time: portador.time, portador: portador.id, destino: escolhido.destino, desde: agora };
   }
@@ -1327,7 +1329,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     const distGol = Math.hypot(golX - a.corpo.x, CAMPO.largura / 2 - a.corpo.y);
     if (progresso === null || progresso.t < inicioPosse) progresso = { dist: distGol, t: Math.max(agora, inicioPosse) };
     else if (distGol <= progresso.dist - PROGRESSO_MIN) progresso = { dist: distGol, t: agora };
-    const semAvanco = a.funcao !== 'goleiro' && (agora - progresso.t >= TEMPO_PARADO_MAX - 1e-9 || agora - inicioPosse >= POSSE_MAX);
+    const semAvanco = a.funcao !== 'goleiro' && (agora - progresso.t >= TEMPO_PARADO_MAX - 1e-9 || agora - inicioPosse >= tetoDePosse(progressoes[a.time]));
     const semProgresso = semAvanco || (inicioParado !== null && agora - inicioParado >= TEMPO_PARADO_MAX - 1e-9);
     const espera = a.funcao === 'goleiro' ? TEMPO_SEGURAR_GOLEIRO : TEMPO_MIN_POSSE;
     const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
@@ -1335,7 +1337,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) {
       // B29 (D28): enquanto olha o jogo (TEMPO_MIN_POSSE) o jogador de linha já segue na direção da condução, em vez de parar.
       if (a.funcao !== 'goleiro' && !passeNaSaida && !(escanteio && escanteio.cobrador === a)) {
-        alvoConducao = alvoDeConducao(a.time, paraIA(a), adversarios);
+        alvoConducao = alvoDeConducao(a.time, paraIA(a), adversarios, progressoes[a.time]);
         conducaoLivre = campoLivre(a.corpo, alvoConducao, adversarios);
       }
       return;
@@ -1349,6 +1351,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       adversarios,
       passeObrigatorio: passeNaSaida,
       semProgresso,
+      progressao: progressoes[a.time],
       corrida: corrida && corrida.portador === a.id ? { id: corrida.id, destino: corrida.destino } : undefined,
     });
     if (decisao.tipo === 'conduzir') {
@@ -1596,7 +1599,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         a.passagem = ordem.passagem;
         continue;
       }
-      let alvo = naAreaAdversaria.get(a.id) ?? linhasAbertas.get(a.id) ?? /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
+      const deLinhaOuArea = naAreaAdversaria.get(a.id) ?? linhasAbertas.get(a.id);
+      let alvo = deLinhaOuArea ?? /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
       // B40 (D38): com a bola rolando e o time em ataque, quem está sem a bola não fica além da linha de impedimento
       // (alvo a 0,5 m antes dela; quem já está além volta). O portador e o goleiro ficam de fora.
       let voltando = false;
@@ -1609,6 +1613,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       }
       if (linhasImpedimento && fases[a.time] === 'ataque' && a.id !== dono) {
         const linha = linhasImpedimento[a.time];
+        // B42 (D40): a progressão leva o alvo de posicionamento mais adiante; o limite da linha (D38) vem depois e vale sempre.
+        if (!deLinhaOuArea) alvo = alvoAdiantado(alvo, a.time, progressoes[a.time]);
         alvo = alvoAteALinha(alvo, a.time, linha);
         const volta = alvoDeVolta(a.corpo, alvo, a.time, linha);
         if (volta) {
