@@ -331,7 +331,7 @@ for (const lado of ['casa', 'visitante']) {
     assert.deepEqual(sim.eventos().filter((v) => v.tipo === 'passe' && v.t <= voltou).map((v) => v.para), []);
     assert.ok(voltou - 0.2 <= 1.5 + 0.2, `a corrida durou ${(voltou - 0.2).toFixed(2)} s`);
     const j = sim.estado().jogadores.find((x) => x.id === corredor);
-    assert.ok(xAtaque(lado, j.alvo.x) <= 75 - 0.5 + 1e-6 || xAtaque(lado, j.alvo.x) < 75, `alvo final ${xAtaque(lado, j.alvo.x)}`);
+    assert.ok(xAtaque(lado, j.alvo.x) <= 75 - 0.5 + 1e-6, `alvo final ${xAtaque(lado, j.alvo.x)}`);
   });
 }
 
