@@ -14,13 +14,14 @@ import {
   pontoLadoDoGol,
   quantosPressionam,
 } from '../../src/sim/ia/marcacao.js';
-import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
+import {  } from '../../src/sim/ia/posicionamento.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
 import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
 import { criarJogador, passoJogadores } from '../../src/sim/jogador.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 const EPS = 1e-9;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -288,7 +289,7 @@ test('zona (simulacao): fora do raio o marcador posiciona; o adversario entra no
     e.jogadores.find((j) => j.id === 3).marcacao = { tipo: 'zona', raio: 10 };
   });
   // Depois da transição (3 s) a casa está na defesa; o centro da zona do 3 é a foto de defesa.
-  const centro = alvosDoTime(casa, 'casa', 'defesa', { x: 100, y: 64 }).get(3);
+  const centro = alvosComSaida(casa, 'casa', 'defesa', { x: 100, y: 64 }).get(3);
   const fixos = visitantesLonge(['visitante-10']);
   const fora = { x: centro.x + 14, y: centro.y + 2 };
   fixos.set('visitante-10', fora);
@@ -383,7 +384,7 @@ function primeiraDecisao(pressao, seed, ondePortador) {
   while (Math.round(sim.estado().t * 60) % 6 !== 0) sim.passo();
   assert.ok(sim.historico().every((s) => s.posse !== 'casa'), 'a casa nao teve a bola');
   const e = sim.estado();
-  return { e, base: alvosDoTime(casa, 'casa', 'defesa', e.bola) };
+  return { e, base: alvosComSaida(casa, 'casa', 'defesa', e.bola) };
 }
 
 test('pressao (simulacao): entre os que tem o portador ao alcance (D18), so o mais proximo pressiona com pressao < 0,7; os dois mais proximos com >= 0,7', () => {
@@ -463,7 +464,7 @@ test('cobertura (simulacao): o coberto sai para pressionar e quem cobre ocupa a 
   interno.registrarChute({ de: 'visitante-2', xDest: 100, yDest: 64 });
   avancarPreso(sim, interno, 4, visitantesLonge([]));
   // Compactação 0: sem deslize, o alvo é a foto; a bola presa em (100, 64) fica à frente de todos (D31 não recua ninguém).
-  const vaga = alvosDoTime(casa, 'casa', 'defesa', { x: 100, y: 64 }).get(6);
+  const vaga = alvosComSaida(casa, 'casa', 'defesa', { x: 100, y: 64 }).get(6);
   let e = sim.estado();
   assert.ok(dist(e.jogadores.find((j) => j.id === 'casa-6'), vaga) < 0.5, 'o 6 na vaga dele');
   assert.notEqual(e.jogadores.find((j) => j.id === 'casa-7').estado, 'cobrindo');
@@ -499,7 +500,7 @@ test('cobertura (simulacao): o coberto sai para pressionar e quem cobre ocupa a 
   assert.ok(dist(e.jogadores.find((j) => j.id === 'casa-7'), vaga) < 0.5, 'o 7 ocupou a vaga do 6');
 
   // Ninguém cobre quem não pressiona: o portador vai para perto do 2 e o 7 deixa de cobrir.
-  const doDois = alvosDoTime(casa, 'casa', 'defesa', onde).get(2);
+  const doDois = alvosComSaida(casa, 'casa', 'defesa', onde).get(2);
   fixos.set('visitante-10', { x: doDois.x + 2, y: doDois.y });
   for (let i = 0; i < 12; i++) {
     for (const [id, p] of fixos) fixar(interno, id, p.x, p.y);

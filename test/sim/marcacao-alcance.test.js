@@ -9,12 +9,13 @@ import {
   ordensDefensivas,
   quantosPressionam,
 } from '../../src/sim/ia/marcacao.js';
-import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
+import {  } from '../../src/sim/ia/posicionamento.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
 import { criarNucleoBolaSolta } from '../fixtures/bola-solta.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 /** D18: alcance da pressão. */
 
@@ -200,7 +201,7 @@ test('Pressao alta 4-4-2: pressiona a saida de bola (dois pressionadores que che
 /** Distância do portador ao alvo de posicionamento do jogador (o menor entre as fases em que o time pode defender). */
 function distanciaAoAlvo(esquema, time, num, bola, portador) {
   return Math.min(
-    ...['defesa', 'transicao'].map((fase) => dist(alvosDoTime(esquema, time, fase, bola).get(num), portador)),
+    ...['defesa', 'transicao'].map((fase) => dist(alvosComSaida(esquema, time, fase, bola).get(num), portador)),
   );
 }
 

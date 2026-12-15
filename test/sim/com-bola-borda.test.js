@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
-import { CAMPO, TOQUES } from '../../src/nucleo/campo.js';
+import { CAMPO, JOGADOR, TOQUES } from '../../src/nucleo/campo.js';
 import { criarEsquema } from '../../src/nucleo/esquema.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import {
@@ -174,6 +174,8 @@ test('time sem setas e com estilo so de conducao joga 120 s sem NaN e dentro do 
   sim.avancar(120);
   for (const j of sim.estado().jogadores) {
     assert.ok(Number.isFinite(j.x) && Number.isFinite(j.y), `${j.id} com posicao invalida`);
-    assert.ok(j.x >= -2 && j.x <= CAMPO.comprimento + 2 && j.y >= -2 && j.y <= CAMPO.largura + 2, `${j.id} fora do campo`);
+    // D15: o corpo de todo jogador fica no campo com a margem de 3 m (JOGADOR.margemCampo); B39 deixou casa-10 a 2,08 m da lateral, dentro dela.
+    const m = JOGADOR.margemCampo + 1e-9;
+    assert.ok(j.x >= -m && j.x <= CAMPO.comprimento + m && j.y >= -m && j.y <= CAMPO.largura + m, `${j.id} fora do campo`);
   }
 });

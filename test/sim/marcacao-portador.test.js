@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { alcancePressao, alvoDeMarcacao, golProprio, ordensDefensivas } from '../../src/sim/ia/marcacao.js';
-import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
+import {  } from '../../src/sim/ia/posicionamento.js';
 import { criarNucleoSimulacao } from '../../src/sim/simulacao.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { criarAleatorio } from '../../src/nucleo/aleatorio.js';
 import { limitarAoCampoMetros } from '../../src/nucleo/util.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 /** D20: ir no portador é pressão, por qualquer motivo (pressão ou marcação por zona). */
 
@@ -74,7 +75,7 @@ test('ordensDefensivas (fuzz): quem vai no portador (pressao ou marcacao) tem o 
 /** Distância do portador ao alvo de posicionamento do jogador (o menor entre as fases em que o time pode defender). */
 function distanciaAoAlvo(esquema, time, num, bola, portador) {
   return Math.min(
-    ...['defesa', 'transicao'].map((fase) => dist(alvosDoTime(esquema, time, fase, bola).get(num), portador)),
+    ...['defesa', 'transicao'].map((fase) => dist(alvosComSaida(esquema, time, fase, bola).get(num), portador)),
   );
 }
 

@@ -1,10 +1,10 @@
 // @ts-check
 
 import { criarAleatorio } from '../nucleo/aleatorio.js';
-import { BOLA, JOGADOR, TEMPO } from '../nucleo/campo.js';
+import { BOLA, CAMPO, JOGADOR, TEMPO } from '../nucleo/campo.js';
 import { validarEsquema } from '../nucleo/esquema.js';
-import { limitarAoCampoMetros } from '../nucleo/util.js';
-import { criarBola, lancar, passoBola } from './bola.js';
+import { limitar, limitarAoCampoMetros } from '../nucleo/util.js';
+import { criarBola, lancar, noChao, passoBola } from './bola.js';
 import { montarCenario, obterCenario } from './cenarios.js';
 import { DIST_MIN, criarJogador, limitarAoCampoComMargem, passoJogadores, resolverColisoes } from './jogador.js';
 import {
@@ -18,32 +18,45 @@ import {
   tentarDominio,
 } from './ia/disputa.js';
 import { TEMPO_MIN_POSSE, TEMPO_PARADO_MAX, VELOCIDADE_PARADO, alvoDeConducao, decidirComBola, executarToque, pressaoSobre } from './ia/com-bola.js';
+import { TOQUE_FOLGA_PRAZO, TOQUE_MAX, TOQUE_MIN, campoLivre, planejarToque } from './ia/conducao-rapida.js';
 import {
   ALCANCE_DEFESA,
   TEMPO_SEGURAR_GOLEIRO,
   conterComBola,
+  MARGEM_COM_BOLA,
   momentoDeDefender,
   naPropriaArea,
+  espalmarChute,
   pontoDeDefesa,
   posicaoGoleiro,
   tentarDefesa,
 } from './ia/goleiro.js';
+import { cortarCruzamento, ehCruzamento, podeCortar, probabilidadeCorte } from './ia/corte.js';
 import {
   alvosEscanteioAtaque,
   alvosEscanteioDefesa,
   caminhoSemTravar,
   escolherAlvoCruzamento,
   executarCruzamentoEscanteio,
-  naAreaAtacada,
+  quedaPretendida,
 } from './ia/escanteio.js';
+import { atacarAreaPeloLado } from './ia/ataque-area.js';
+import { corridaAcabou, escolherCorredor } from './ia/quebra-linha.js';
+import { abrirLinhasDePasse } from './ia/linha-passe.js';
+import { alvoAdiantado, progressaoDoTime, tetoDePosse } from './ia/progressao.js';
 import { ordensDefensivas } from './ia/marcacao.js';
 import {
+  alvoAteALinha,
+  alvoDeVolta,
   alvoAtrasDaBola,
   alvosDoTime,
+  recuaAtrasDaBola,
   atualizarMemoriaFases,
   criarMemoriaFases,
   faseDoTime,
   jogadoresDeSaida,
+  linhaDefensiva,
+  linhaDeImpedimento,
 } from './ia/posicionamento.js';
 import {
   PAUSA_GOL,
@@ -82,6 +95,11 @@ import {
  * zonas. Disputa da bola
  * solta e reposição vêm antes de tudo isso.
  *
+ * Condução em velocidade (B43, D41, `ia/conducao-rapida.js`): o jogador de linha que conduz com campo livre
+ * dá um toque rasteiro que põe a bola de 2 a 4 m à frente, corre até ela sem frear e a domina de novo. Durante o
+ * toque `bola.dono` é null, mas a posse segue com o time (`posse`), o jogador segue em `com_bola`, nada vira evento
+ * (nem passe, nem `recuperacao`) e retomar a própria bola não zera o relógio da posse nem o avanço (D44).
+ *
  * Domínio, disputa e desarme (B7, `ia/disputa.js`): com a bola solta só o
  * jogador de linha mais próximo de cada time vai nela (`estado = "disputando"`,
  * rumo ao ponto de interceptação, no modo sem frenagem do `passoJogador`, D12).
@@ -91,6 +109,8 @@ import {
  * entre tentativas. O destinatário de um passe rolando (D24) tenta a cada passo de
  * física, com a velocidade da bola pesando menos; se a bola sai do raio sem ser dominada,
  * ela espirra e para a 1–3 m dele (sorteio com seed), sem dono, e o passe fecha `errado`.
+ * B32: só a bola rasteira espirra; bola alta que escapa do domínio segue a física (sem zerar a altura),
+ * e o passe fecha `errado`.
  * O desarme gera `desarme` e `recuperacao`; bola solta ou passe
  * interceptado dominado pelo outro time gera `recuperacao`.
  *
@@ -102,6 +122,17 @@ import {
  * gerador com seed e é registrado (`registrarPasse`, `registrarChute`). Enquanto
  * o passe rola, quem vai na bola pelo time do passe é o destinatário, no modo sem
  * frenagem (D12).
+ *
+ * Linha de passe (B30, D28, `ia/linha-passe.js`): com a bola em jogo e o time em ataque, até 3 companheiros
+ * mais próximos do portador (fora da linha defensiva e sem o goleiro) cuja linha até o alvo de posicionamento
+ * passa a menos de 2 m de um adversário vão para um ponto de linha livre a até 10 m desse alvo.
+ *
+ * Escanteio sai do jogo (B39, D35): três fontes. (1) Ataque à área (`ia/ataque-area.js`): com o portador aberto no último
+ * terço, até 2 companheiros de ataque vão para a grande área adversária e o cruzamento pontua melhor
+ * (`BONUS_CRUZAMENTO`, `ia/com-bola.js`). (2) Corte (`ia/corte.js`): defensor de linha na própria área, a até 1,5 m do
+ * cruzamento em jogo, tenta cortá-lo; a bola cortada vai para a linha de fundo (escanteio do atacante) ou é afastada.
+ * (3) Espalmada (`espalmarChute`, `ia/goleiro.js`): chute forte ao alcance que o goleiro não segura sai espalmado, para
+ * o fundo (fora das traves) ou para o lado. Corte e espalmada contam como toque do defensor: o último toque é dele.
  *
  * Goleiro (B9, `ia/goleiro.js`): fica na linha entre a bola e o centro do próprio
  * gol, dentro da grande área, e com um chute adversário indo ao gol corre ao ponto
@@ -215,6 +246,8 @@ import {
  * @property {(passe: PasseRegistrado) => boolean} registrarPasse registra o passe no toque; devolve true se o destinatário estava impedido (apita e dá tiro livre ao adversário)
  * @property {(chute: ChuteRegistrado) => void} registrarChute registra a finalização no toque
  * @property {{ t: number, id: string, tentativas: number, distancia: number }[]} espirros D24: cada erro de domínio do destinatário (instante, quem, tentativas no passe, distância à bola ao errar)
+ * @property {() => number} inicioPosse B43 (D44): instante (s) em que o dono atual começou a posse (a retomada do próprio toque curto não o muda)
+ * @property {() => { dist: number, t: number } | null} progresso B43 (D44): menor distância ao gol alcançada pelo dono atual e quando ela melhorou 1 m (B38), ou null
  */
 
 /** Passo de física (s). */
@@ -229,6 +262,9 @@ const VELOCIDADE_BOLA_PARADA = 1;
 
 /** Passos de física por decisão da IA. */
 const PASSOS_POR_IA = Math.round(TEMPO.fisicaHz / IA_HZ);
+
+/** B23: folga (m) para dentro das linhas que o jogador de linha com a bola respeita (o raio da bola, 0,11 m, quase); o goleiro usa {@link MARGEM_COM_BOLA}. */
+const MARGEM_PORTADOR_LINHA = 0.1;
 /** Passos de física por snapshot do histórico. */
 const PASSOS_POR_HIST = Math.round(TEMPO.fisicaHz / HIST_HZ);
 
@@ -237,6 +273,16 @@ const PASSOS_PAUSA_REPOSICAO = Math.round(PAUSA_REPOSICAO * TEMPO.fisicaHz);
 /** B25: rodadas máximas de separar e reprojetar os corpos na saída de bola. */
 const ITERACOES_SAIDA = 20;
 const PASSOS_PAUSA_GOL = Math.round(PAUSA_GOL * TEMPO.fisicaHz);
+
+/** B31: raio (m) em volta da bola da saída que os alvos dos outros jogadores evitam na pausa do gol (> DIST_MIN). */
+const RAIO_LIVRE_COBRADOR = 1.2;
+
+/** B31: distância mínima (m) entre os alvos da pausa do gol (> DIST_MIN, para ninguém travar no alvo do outro). */
+const DIST_SEPARACAO_ALVOS = 1;
+
+/** B31: duração máxima (s) da pausa do gol enquanto os jogadores andam até o próprio campo para a saída. */
+export const PAUSA_GOL_MAX = 30;
+const PASSOS_PAUSA_GOL_MAX = Math.round(PAUSA_GOL_MAX * TEMPO.fisicaHz);
 
 /** B27: duração máxima (s) da pausa do escanteio enquanto os jogadores se posicionam. */
 export const PAUSA_ESCANTEIO_MAX = 25;
@@ -250,6 +296,14 @@ export const ESPERA_TRAVADO = 1;
 const PASSOS_TRAVADO = Math.round(ESPERA_TRAVADO * TEMPO.fisicaHz);
 /** B27: degraus de desvio no máximo. */
 const APERTO_MAX = 2;
+/** B34: abaixo desta velocidade (m/s) um companheiro conta como parado no caminho. */
+const VELOCIDADE_PARADO_DESVIO = 1;
+/** B38: avanço mínimo (m) rumo ao gol adversário que conta como progresso do portador. */
+const PROGRESSO_MIN = 1;
+/** B34: a que distância (m) do próprio alvo um corpo parado conta como assentado. */
+const DIST_ASSENTADO_DESVIO = 2;
+/** B34: folga (m) da linha do campo para o ponto do desvio. */
+const MARGEM_DESVIO = 1.5;
 /** B27: degraus a mais, já no máximo, sem sair do lugar, até o jogador ir direto para o alvo. */
 const DEGRAUS_ENCALHADO = 2;
 
@@ -268,6 +322,7 @@ const TIMES = ['casa', 'visitante'];
  * @property {{ x: number, y: number } | null} alvo
  * @property {string} estado
  * @property {boolean} passagem true quando o alvo é de passagem, sem frenagem (D12: ir na bola)
+ * @property {{ x: number, y: number } | null} desvio B34: ponto de passagem para contornar um corpo parado; só o movimento usa, o `alvo` do snapshot segue o decidido
  */
 
 /**
@@ -337,6 +392,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         alvo: null,
         estado: 'posicionando',
         passagem: false,
+        desvio: null,
       });
     }
   }
@@ -359,7 +415,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   /**
    * Pausa de reposição em andamento (a bola fica parada no ponto até `fim`; no escanteio, B27,
    * pode acabar antes, a partir de `minimo`, quando todos estão posicionados).
-   * @type {{ fim: number, minimo?: number, cobrador: Atleta | null, proxima: Reposicao | null } | null}
+   * @type {{ fim: number, minimo?: number, cobrador: Atleta | null, proxima: Reposicao | null, saida?: Atleta } | null}
    */
   let pausa = null;
   /**
@@ -384,13 +440,31 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   const memoriaFases = criarMemoriaFases();
   /** D31: quem fica à frente da bola para a saída quando o time defende (fixo: depende só do esquema). */
   /** @type {Record<Time, Set<number>>} */
+  /** B42 (D40): `time.progressao` de cada time (0 em esquema sem o campo). */
+  const progressoes = { casa: progressaoDoTime(esquemas.casa), visitante: progressaoDoTime(esquemas.visitante) };
   const deSaida = { casa: jogadoresDeSaida(esquemas.casa), visitante: jogadoresDeSaida(esquemas.visitante) };
+  /** B30: quem forma a linha defensiva de cada time (não sai dela para abrir linha de passe; fixo: depende só do esquema). */
+  /** @type {Record<Time, Set<number>>} */
+  const linhasDefensivas = { casa: linhaDefensiva(esquemas.casa), visitante: linhaDefensiva(esquemas.visitante) };
+  /** B30: ponto de linha de passe que cada companheiro do portador tinha na última decisão, por id do esquema (histerese de abrirLinhasDePasse). */
+  /** @type {Map<number, import('../nucleo/esquema.js').Ponto>} */
+  let linhasAnteriores = new Map();
+  /** B39 (D35): quem já ia à área adversária na última decisão (histerese de atacarAreaPeloLado), por time. */
+  /** @type {Record<Time, Map<number, import('../nucleo/esquema.js').Ponto>>} */
+  let areasAnteriores = { casa: new Map(), visitante: new Map() };
   /** B15: quem cada marcador tinha por zona na última decisão (histerese de ordensDefensivas), por time. */
   /** @type {Record<Time, Map<number, number>>} */
   const zonasAnteriores = { casa: new Map(), visitante: new Map() };
   /** B15: quem foi na bola solta na última decisão (histerese de escolherPerseguidores). */
   /** @type {Record<Time, string | null>} */
   let perseguidoresAnteriores = { casa: null, visitante: null };
+  /**
+   * B43 (D41): toque curto da condução em velocidade em andamento (a bola rola à frente de quem a conduzia, sem dono):
+   * quem deu o toque, o time (a posse segue com ele), se a bola já saiu do raio de controle dele (só então ele a retoma)
+   * e o instante até o qual ele pode retomá-la (o previsto no ensaio mais uma folga). null fora do toque.
+   * @type {{ id: string, time: Time, saiu: boolean, ate: number } | null}
+   */
+  let toque = null;
   // B10: quem começa com a bola já tem a posse; quem a acabou de perder começa em transição.
   atualizarMemoriaFases(memoriaFases, posse(), 0);
   if (inicio.perdeuPosse) memoriaFases.perdeu[inicio.perdeuPosse] = 0;
@@ -402,14 +476,29 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   const espirros = [];
   /** Instante (s) a partir do qual cada jogador pode tentar outro desarme. */
   const proximoDesarme = new Map();
+  /** B39 (D35): instante (s) em que cada defensor pode tentar cortar um cruzamento de novo (cada tentativa é uma por `INTERVALO_TENTATIVA`). */
+  /** @type {Map<string, number>} */
+  const proximoCorte = new Map();
   /** Instante (s) em que o dono atual passou a ter a bola (B8: só passa ou chuta depois de `TEMPO_MIN_POSSE`). */
   let inicioPosse = 0;
   /** Instante (s) em que o dono atual parou com a bola (B20), ou null se ele está em movimento. */
   /** @type {number | null} */
   let inicioParado = null;
+  /** B38: menor distância (m) ao gol adversário alcançada pelo dono atual e o instante em que ela melhorou 1 m. */
+  /** @type {{ dist: number, t: number } | null} */
+  let progresso = null;
   /** Alvo de condução do dono decidido neste passo de IA (B8), ou null. */
   /** @type {{ x: number, y: number } | null} */
   let alvoConducao = null;
+  /** B43: a condução de `alvoConducao` tem campo livre à frente: o dono corre sem frear (passagem, D12). */
+  let conducaoLivre = false;
+  /**
+   * B41 (D39): corrida para quebrar a linha de impedimento em andamento: quem corre (id), o ponto de trás da linha
+   * para onde corre, o dono da bola que a motivou e o instante em que começou. No máximo uma por vez (um time só tem a
+   * posse). null fora da corrida.
+   * @type {{ id: string, time: Time, portador: string, destino: { x: number, y: number }, desde: number } | null}
+   */
+  let corrida = null;
   /** Posição da bola no fim do passo anterior: ponta inicial do segmento que cruza a linha. */
   const ultima = { x: bola.x, y: bola.y, z: bola.z };
   // B16: a partida começa na fase `saida`: bola no centro e o cobrador (da casa) já com ela, como depois de um gol.
@@ -420,9 +509,18 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
 
   /** @returns {Time | null} */
   function posse() {
-    if (dono === null) return null;
+    if (dono === null) return toque ? toque.time : null;
     const a = atletas.find((x) => x.id === dono);
     return a ? a.time : null;
+  }
+
+  /**
+   * Quem leva a bola: o dono ou, durante o toque curto da condução em velocidade (B43), quem deu o toque.
+   * @returns {Atleta | null}
+   */
+  function portadorAtual() {
+    if (dono !== null) return atleta(dono);
+    return toque ? atleta(toque.id) : null;
   }
 
   /** @param {string} id */
@@ -512,18 +610,22 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    * Começa uma reposição: gol (a bola fica na rede e depois vem a saída), lateral,
    * escanteio, tiro de meta, tiro livre ou saída de bola.
    * @param {Reposicao} rep
+   * @param {Atleta} [cobradorFixo] cobrador já escolhido (B31: o da saída depois do gol)
    */
-  function iniciarReposicao(rep) {
+  function iniciarReposicao(rep, cobradorFixo) {
     fase = rep.fase;
     escanteio = null;
+    toque = null;
     pousarBola(rep.x, rep.y);
     if (rep.fase === 'gol') {
       dono = null;
       semImpedimento = false;
-      pausa = { fim: passos + PASSOS_PAUSA_GOL, cobrador: null, proxima: saidaDoGol(rep.time) };
+      // B31 (D25): a pausa dura PAUSA_GOL s e segue até todos (menos quem vai cobrar) estarem no próprio campo, com limite.
+      const proxima = saidaDoGol(rep.time);
+      pausa = { fim: passos + PASSOS_PAUSA_GOL_MAX, minimo: passos + PASSOS_PAUSA_GOL, cobrador: null, proxima, saida: escolherCobrador(proxima) };
       return;
     }
-    const cobrador = escolherCobrador(rep);
+    const cobrador = cobradorFixo || escolherCobrador(rep);
     cobrador.corpo.x = rep.x;
     cobrador.corpo.y = rep.y;
     cobrador.corpo.vx = 0;
@@ -616,7 +718,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       if (!alvo) continue;
       const fora = Math.hypot(a.corpo.x - alvo.x, a.corpo.y - alvo.y) > TOLERANCIA_ESCANTEIO;
       const guarda = alvo.papel === 'fica' || alvo.papel === 'saida';
-      if (guarda ? naAreaAtacada(escanteio.time, a.corpo) : fora) colocarNoAlvo(a, alvo);
+      if (guarda ? naPropriaArea(oposto(escanteio.time), a.corpo) : fora) colocarNoAlvo(a, alvo);
     }
   }
 
@@ -633,7 +735,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       const alvo = e.alvos.get(a.id);
       if (!alvo) continue;
       if (alvo.papel === 'fica' || alvo.papel === 'saida') {
-        if (naAreaAtacada(e.time, a.corpo)) falta += 1;
+        if (naPropriaArea(oposto(e.time), a.corpo)) falta += 1;
         continue;
       }
       falta += Math.max(0, Math.hypot(a.corpo.x - alvo.x, a.corpo.y - alvo.y) - TOLERANCIA_ESCANTEIO);
@@ -688,11 +790,32 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     return true;
   }
 
+  /**
+   * B31 (D25): na pausa do gol, todos (menos o futuro cobrador, que é posto na bola) já estão na região da saída:
+   * no próprio campo e, para os adversários de quem cobra, fora do círculo central.
+   */
+  function saidaPronta() {
+    const proxima = pausa && pausa.proxima;
+    if (!proxima || proxima.fase !== 'saida') return true;
+    for (const a of atletas) {
+      const c = a.corpo;
+      if (a === pausa.saida) {
+        // o futuro cobrador chega perto da bola; o último passo até ela é o único "teletransporte" permitido
+        if (Math.hypot(c.x - proxima.x, c.y - proxima.y) > 0.5) return false;
+        continue;
+      }
+      const p = restringirNaSaida(c, a.time, a.time !== proxima.time);
+      if (Math.hypot(p.x - c.x, p.y - c.y) > 0.05) return false;
+      if (Math.hypot(c.x - proxima.x, c.y - proxima.y) < DIST_MIN + 0.01) return false;
+    }
+    return true;
+  }
+
   /** Fim da pausa: começa a próxima reposição (saída depois do gol) ou volta ao jogo. */
   function encerrarPausa() {
     const p = pausa;
     pausa = null;
-    if (p && p.proxima) iniciarReposicao(p.proxima);
+    if (p && p.proxima) iniciarReposicao(p.proxima, p.saida);
     else fase = 'jogo';
   }
 
@@ -745,6 +868,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     passeNaSaida = false;
     cobradorDaSaida = null;
     escanteio = null;
+    toque = null;
     // Quem dá o toque não tenta dominar (nem vai atrás) a própria bola logo em seguida.
     proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
     semImpedimento = false;
@@ -769,6 +893,65 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     bola.vz = 0;
     bola.quiques = 0;
     bola.vzImpacto = 0;
+    if (mudouTime) emitir({ tipo: 'recuperacao', time: a.time, de: a.id, x: a.corpo.x, y: a.corpo.y });
+  }
+
+  /**
+   * B43 (D41): quem deu o toque curto da condução em velocidade alcançou a bola e volta a controlá-la. Não é domínio
+   * novo: sem evento (retomar a própria bola não é `recuperacao`), sem zerar `inicioPosse` (o relógio da posse e o
+   * avanço da B38 seguem contando desde o primeiro domínio, D44).
+   * @param {Atleta} a
+   */
+  function retomarToque(a) {
+    toque = null;
+    dono = a.id;
+    tentativasReceptor = 0;
+    bola.z = BOLA.raio;
+    bola.vz = 0;
+    bola.quiques = 0;
+    bola.vzImpacto = 0;
+  }
+
+  /**
+   * B43 (D41): o jogador de linha que conduz com campo livre à frente dá o toque curto: a bola sai rasteira rumo ao
+   * alvo da condução, sem dono, e ele corre atrás dela (`decidirAlvos`). A posse segue com o time e nada vira evento.
+   * @param {Atleta} a o portador
+   * @param {{ x: number, y: number }} alvo alvo da condução
+   * @param {ReadonlyArray<import('./ia/com-bola.js').JogadorIA>} adversarios
+   * @returns {boolean} true se deu o toque (senão ele conduz colada)
+   */
+  function tocarAdiante(a, alvo, adversarios) {
+    if (a.funcao === 'goleiro') return false;
+    const plano = planejarToque({
+      portador: paraIA(a),
+      alvo,
+      adversarios,
+      afastamento: TOQUE_MIN + (TOQUE_MAX - TOQUE_MIN) * aleatorio.proximo(),
+    });
+    if (!plano) return false;
+    tocar(a);
+    dono = null;
+    bola.x = a.corpo.x;
+    bola.y = a.corpo.y;
+    bola.z = BOLA.raio;
+    bola.vx = plano.direcao.x * plano.velocidade;
+    bola.vy = plano.direcao.y * plano.velocidade;
+    bola.vz = 0;
+    bola.quiques = 0;
+    bola.vzImpacto = 0;
+    toque = { id: a.id, time: a.time, saiu: false, ate: passos / TEMPO.fisicaHz + plano.tempo + TOQUE_FOLGA_PRAZO };
+    return true;
+  }
+
+  /**
+   * B39: toque de defesa (espalmada do goleiro, corte do cruzamento) que tira a bola do ataque: o defensor toca e, se o
+   * último toque era do adversário, o time dele ganha a posse (evento `recuperacao`, como na interceptação normal).
+   * Sem isso o domínio seguinte, do mesmo time, não emitiria o evento (o último toque já seria dele).
+   * @param {Atleta} a
+   */
+  function tocarRecuperando(a) {
+    const mudouTime = ultimoToque !== null && ultimoToque.time !== a.time;
+    tocar(a);
     if (mudouTime) emitir({ tipo: 'recuperacao', time: a.time, de: a.id, x: a.corpo.x, y: a.corpo.y });
   }
 
@@ -802,6 +985,12 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    */
   function tentarDominios() {
     const t = passos / TEMPO.fisicaHz;
+    if (toque) {
+      // B43: o toque curto só é retomado depois de a bola sair do raio de controle; passado o prazo (barrado no caminho) vira disputa comum.
+      const dele = atleta(toque.id).corpo;
+      if (!toque.saiu && Math.hypot(dele.x - bola.x, dele.y - bola.y) > JOGADOR.raioControle) toque.saiu = true;
+      if (t > toque.ate) toque = null;
+    }
     const receptor = destinatarioDoPasse();
     const perto = atletas
       .map((a) => ({ a, d: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y) }))
@@ -824,24 +1013,90 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
               aleatorio,
             );
       if (ok) {
-        dominar(a);
+        if (toque && toque.id === a.id) retomarToque(a);
+        else dominar(a);
         return;
       }
+      if (a.funcao === 'goleiro' && espalmar(a, velocidadeRelativa)) return;
       if (ehReceptor) tentativasReceptor += 1;
     }
     // Ninguém dominou e a bola já saiu do raio do destinatário que tentou: erro dele.
     if (receptor && tentativasReceptor > 0 && Math.hypot(receptor.corpo.x - bola.x, receptor.corpo.y - bola.y) > JOGADOR.raioControle) {
-      espirrarBola(receptor);
+      if (noChao(bola)) espirrarBola(receptor);
+      else errarDominioNoAr(receptor);
     }
   }
 
   /**
+   * B39 (D35): o goleiro não segurou um chute forte ao alcance: pode espalmá-lo (`espalmarChute`). Espalmou: o goleiro toca
+   * na bola (o chute fecha como `defesa`, emite `recuperacao` e o último toque é dele, então a bola para fora pela linha de
+   * fundo é escanteio de quem chutou) e a bola sai para o fundo ou para o lado. Só vale para um chute (`chutePendente`) do adversário.
+   * @param {Atleta} a o goleiro
+   * @param {number} velocidadeRelativa m/s, bola em relação ao goleiro
+   * @returns {boolean} true se espalmou
+   */
+  function espalmar(a, velocidadeRelativa) {
+    if (!chutePendente || chutePendente.time === a.time) return false;
+    const e = espalmarChute({ time: a.time, bola, velocidadeRelativa }, aleatorio);
+    if (!e) return false;
+    tocarRecuperando(a);
+    bola.vx = e.vx;
+    bola.vy = e.vy;
+    bola.vz = e.vz;
+    return true;
+  }
+
+  /**
+   * B39 (D35): com um cruzamento em jogo (passe pendente do toque `cruzamento`), os defensores de linha do time que defende
+   * (dentro da própria grande área, a até `ALCANCE_CORTE` m da bola) tentam cortá-lo, do mais perto ao mais longe, uma
+   * vez a cada `INTERVALO_TENTATIVA` cada um. Cortou: o defensor toca na bola (o passe fecha como `interceptado`, o último
+   * toque é dele) e a bola sai para a linha de fundo (escanteio do atacante) ou é afastada para dentro do campo.
+   * @returns {boolean} true se alguém cortou
+   */
+  function cortarCruzamentoEmVoo() {
+    if (!passePendente || !ehCruzamento(passePendente)) return false;
+    const atacante = passePendente.time;
+    const t = passos / TEMPO.fisicaHz;
+    const candidatos = atletas
+      .filter((a) => a.time !== atacante && a.funcao !== 'goleiro' && t >= (proximoCorte.get(a.id) ?? 0) && podeCortar(a.time, a.corpo, bola))
+      .map((a) => ({ a, d: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y) }))
+      .sort((p, q) => p.d - q.d);
+    for (const { a } of candidatos) {
+      proximoCorte.set(a.id, t + INTERVALO_TENTATIVA);
+      if (aleatorio.proximo() >= probabilidadeCorte(a.esquema.atributos.desarme)) continue;
+      const corte = cortarCruzamento({ time: a.time, bola }, aleatorio);
+      tocarRecuperando(a);
+      bola.vx = corte.vx;
+      bola.vy = corte.vy;
+      bola.vz = corte.vz;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * B32 (D24): o destinatário não dominou uma bola alta (fora do chão) e ela saiu do raio dele.
+   * Só o passe fecha como `errado` e a marca de tentativa dele zera; a bola não muda de estado
+   * e segue a física (sem espirro, sem zerar a altura). Ela cai ou quica e vira disputa comum.
+   * @param {Atleta} a
+   */
+  function errarDominioNoAr(a) {
+    if (passePendente) passePendente.resultado = 'errado';
+    passePendente = null;
+    tentativasReceptor = 0;
+    proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
+  }
+
+  /**
    * D24: o destinatário (jogador de linha) do passe que ainda rola, ou null. Sem passe
-   * rolando, zera a marca de tentativa.
+   * rolando, zera a marca de tentativa (B43: a não ser no toque curto, em que o destinatário é quem o deu).
    * @returns {Atleta | null}
    */
   function destinatarioDoPasse() {
     if (!passePendente || passePendente.para === null || passePendente.para === passePendente.de) {
+      // B43 (D41): sem passe rolando, quem deu o toque curto da condução em velocidade é o "destinatário" da própria
+      // bola (domínio D24 a cada passo) depois que ela saiu do raio de controle dele.
+      if (toque && toque.saiu) return atleta(toque.id);
       tentativasReceptor = 0;
       return null;
     }
@@ -858,12 +1113,15 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
    * @param {Atleta} a
    */
   function espirrarBola(a) {
-    espirros.push({
-      t: passos / TEMPO.fisicaHz,
-      id: a.id,
-      tentativas: tentativasReceptor,
-      distancia: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y),
-    });
+    // B43: quem erra a retomada do próprio toque curto também espirra a bola, mas isso não é erro de passe (fora dos registros da D24).
+    if (!(toque && toque.id === a.id)) {
+      espirros.push({
+        t: passos / TEMPO.fisicaHz,
+        id: a.id,
+        tentativas: tentativasReceptor,
+        distancia: Math.hypot(a.corpo.x - bola.x, a.corpo.y - bola.y),
+      });
+    }
     const { vx, vy } = sortearEspirro(a.corpo, bola, aleatorio);
     bola.vx = vx;
     bola.vy = vy;
@@ -873,6 +1131,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     bola.vzImpacto = 0;
     if (passePendente) passePendente.resultado = 'errado';
     passePendente = null;
+    toque = null;
     tentativasReceptor = 0;
     proximaTentativa.set(a.id, passos / TEMPO.fisicaHz + INTERVALO_TENTATIVA);
   }
@@ -999,14 +1258,64 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   }
 
   /**
+   * B40 (D38): linha de impedimento de cada time (no eixo de ataque dele), só com a bola rolando e fora das
+   * cobranças sem impedimento (B4); null fora disso.
+   * @returns {Record<Time, number> | null}
+   */
+  function linhasDeImpedimento() {
+    if (fase !== 'jogo' || pausa || semImpedimento) return null;
+    return {
+      casa: linhaDeImpedimento('casa', bola, atletas.filter((o) => o.time === 'visitante').map((o) => o.corpo)),
+      visitante: linhaDeImpedimento('visitante', bola, atletas.filter((o) => o.time === 'casa').map((o) => o.corpo)),
+    };
+  }
+
+  /**
+   * B41 (D39): mantém ou inicia a corrida para quebrar a linha de impedimento (a cada passo de IA, antes de o portador
+   * decidir). Acaba em `DURACAO_CORRIDA` s sem passe, quando o corredor fica impedido, quando quem leva a bola muda
+   * (passe, chute, perda) ou quando a bola para de rolar. Sem corrida, o portador (jogador de linha, com a
+   * bola rolando e o time dele em posse) pode iniciar uma (`escolherCorredor`).
+   */
+  function atualizarCorrida() {
+    const agora = passos / TEMPO.fisicaHz;
+    const linhas = linhasDeImpedimento();
+    if (corrida) {
+      const corredor = atleta(corrida.id);
+      const adversarios = atletas.filter((o) => o.time !== corrida.time).map((o) => paraIA(o));
+      if (
+        !linhas ||
+        portadorAtual()?.id !== corrida.portador ||
+        corridaAcabou({ decorrido: agora - corrida.desde, time: corrida.time, corredor: paraIA(corredor), bola, adversarios })
+      ) {
+        corrida = null;
+      }
+    }
+    const portador = portadorAtual();
+    if (corrida || !linhas || !portador || portador.funcao === 'goleiro') return;
+    const escolhido = escolherCorredor({
+      time: portador.time,
+      portador: paraIA(portador),
+      companheiros: atletas.filter((o) => o.time === portador.time && o !== portador).map((o) => paraIA(o)),
+      adversarios: atletas.filter((o) => o.time !== portador.time).map((o) => paraIA(o)),
+      linha: linhas[portador.time],
+      progressao: progressoes[portador.time],
+    });
+    if (escolhido) corrida = { id: escolhido.id, time: portador.time, portador: portador.id, destino: escolhido.destino, desde: agora };
+  }
+
+  /**
    * IA com a bola (B8): o dono da bola em jogo chuta, passa ou conduz. O passe e
    * o chute saem já neste passo (com erro de execução); a condução vira o alvo
    * do dono em `decidirAlvos`.
    */
   function agirComBola() {
     alvoConducao = null;
+    conducaoLivre = false;
+    // B43: bola solta do toque curto: nada a decidir, e o relógio da posse e o avanço seguem como estão (D44).
+    if (toque && dono === null && !pausa && fase === 'jogo') return;
     if (dono === null || pausa || fase !== 'jogo') {
       inicioParado = null;
+      progresso = null;
       return;
     }
     const a = atleta(dono);
@@ -1015,21 +1324,41 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     if (inicioParado !== null && inicioParado < inicioPosse) inicioParado = null;
     if (Math.hypot(a.corpo.vx, a.corpo.vy) >= VELOCIDADE_PARADO) inicioParado = null;
     else if (inicioParado === null) inicioParado = agora;
-    const semProgresso = inicioParado !== null && agora - inicioParado >= TEMPO_PARADO_MAX - 1e-9;
+    // B38: 'sem progresso' mede avanço rumo ao gol, não velocidade: quem conduz de lado sem ganhar PROGRESSO_MIN m em TEMPO_PARADO_MAX s também decide.
+    const golX = a.time === 'casa' ? CAMPO.comprimento : 0;
+    const distGol = Math.hypot(golX - a.corpo.x, CAMPO.largura / 2 - a.corpo.y);
+    if (progresso === null || progresso.t < inicioPosse) progresso = { dist: distGol, t: Math.max(agora, inicioPosse) };
+    else if (distGol <= progresso.dist - PROGRESSO_MIN) progresso = { dist: distGol, t: agora };
+    const semAvanco = a.funcao !== 'goleiro' && (agora - progresso.t >= TEMPO_PARADO_MAX - 1e-9 || agora - inicioPosse >= tetoDePosse(progressoes[a.time]));
+    const semProgresso = semAvanco || (inicioParado !== null && agora - inicioParado >= TEMPO_PARADO_MAX - 1e-9);
     const espera = a.funcao === 'goleiro' ? TEMPO_SEGURAR_GOLEIRO : TEMPO_MIN_POSSE;
     const companheiros = atletas.filter((x) => x.time === a.time && x !== a).map(paraIA);
     const adversarios = atletas.filter((x) => x.time !== a.time).map(paraIA);
     if (passos / TEMPO.fisicaHz - inicioPosse < espera - 1e-9) {
       // B29 (D28): enquanto olha o jogo (TEMPO_MIN_POSSE) o jogador de linha já segue na direção da condução, em vez de parar.
       if (a.funcao !== 'goleiro' && !passeNaSaida && !(escanteio && escanteio.cobrador === a)) {
-        alvoConducao = alvoDeConducao(a.time, paraIA(a), adversarios);
+        alvoConducao = alvoDeConducao(a.time, paraIA(a), adversarios, progressoes[a.time]);
+        conducaoLivre = campoLivre(a.corpo, alvoConducao, adversarios);
       }
       return;
     }
     if (escanteio && escanteio.cobrador === a && cruzarEscanteio(a, adversarios)) return;
-    const decisao = decidirComBola({ time: a.time, portador: paraIA(a), esquema: a.esquema, companheiros, adversarios, passeObrigatorio: passeNaSaida, semProgresso });
+    const decisao = decidirComBola({
+      time: a.time,
+      portador: paraIA(a),
+      esquema: a.esquema,
+      companheiros,
+      adversarios,
+      passeObrigatorio: passeNaSaida,
+      semProgresso,
+      progressao: progressoes[a.time],
+      corrida: corrida && corrida.portador === a.id ? { id: corrida.id, destino: corrida.destino } : undefined,
+    });
     if (decisao.tipo === 'conduzir') {
+      // B43 (D41): com campo livre à frente o jogador de linha adianta a bola e corre até ela; senão conduz colada.
+      if (tocarAdiante(a, decisao.alvo, adversarios)) return;
       alvoConducao = decisao.alvo;
+      conducaoLivre = campoLivre(a.corpo, alvoConducao, adversarios);
       return;
     }
     const origem = { x: bola.x, y: bola.y };
@@ -1077,8 +1406,70 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       aleatorio,
     );
     lancar(bola, ex.velocidade, ex.angulo, ex.direcao);
-    registrarPasse({ de: a.id, para: escolhido.id, xDest: mira.x, yDest: mira.y });
+    // O evento grava a queda pretendida (a mira do contrato 1.3), não o companheiro.
+    const queda = quedaPretendida(origem, mira);
+    registrarPasse({ de: a.id, para: escolhido.id, xDest: queda.x, yDest: queda.y });
     return true;
+  }
+
+  /**
+   * B30 (D28): para onde vão os companheiros do portador que abrem linha de passe (até 3 mais próximos, fora da
+   * linha defensiva e sem o goleiro): ponto de linha livre a até 10 m do alvo de posicionamento (`ia/linha-passe.js`).
+   * Só vale com a bola em jogo (sem pausa) e o time do portador em ataque; senão devolve um mapa vazio.
+   * @param {Record<Time, 'ataque' | 'defesa' | 'transicao'>} fases
+   * @param {Record<Time, Map<number, import('../nucleo/esquema.js').Ponto>>} alvos alvos de posicionamento de cada time
+   * @returns {Map<string, import('../nucleo/esquema.js').Ponto>} id do atleta → ponto (m)
+   */
+  function abrirLinhasDoPortador(fases, alvos) {
+    /** @type {Map<string, import('../nucleo/esquema.js').Ponto>} */
+    const abertas = new Map();
+    const anteriores = linhasAnteriores;
+    linhasAnteriores = new Map();
+    const portador = portadorAtual();
+    if (!portador || pausa || fase !== 'jogo') return abertas;
+    if (fases[portador.time] !== 'ataque') return abertas;
+    const pontos = abrirLinhasDePasse({
+      portador: { x: portador.corpo.x, y: portador.corpo.y },
+      companheiros: atletas
+        .filter((a) => a.time === portador.time && a !== portador)
+        .map((a) => ({ num: a.num, funcao: a.funcao, x: a.corpo.x, y: a.corpo.y })),
+      adversarios: atletas.filter((a) => a.time !== portador.time).map((a) => ({ x: a.corpo.x, y: a.corpo.y })),
+      linhaDefensiva: linhasDefensivas[portador.time],
+      alvos: alvos[portador.time],
+      anteriores,
+    });
+    linhasAnteriores = pontos;
+    for (const [num, p] of pontos) abertas.set(`${portador.time}-${num}`, p);
+    return abertas;
+  }
+
+  /**
+   * B39 (D35): com a bola em jogo e o time em ataque, se o portador está aberto no último terço, até 2 companheiros
+   * de ataque (atacante, ponta ou meia, fora da linha defensiva) vão para a grande área adversária (`ia/ataque-area.js`),
+   * para ele ter para quem cruzar. Senão devolve um mapa vazio.
+   * @param {Record<Time, 'ataque' | 'defesa' | 'transicao'>} fases
+   * @returns {Map<string, import('../nucleo/esquema.js').Ponto>} id do atleta → ponto (m)
+   */
+  function atacarAreaDoPortador(fases) {
+    /** @type {Map<string, import('../nucleo/esquema.js').Ponto>} */
+    const pontosPorId = new Map();
+    const anteriores = areasAnteriores;
+    areasAnteriores = { casa: new Map(), visitante: new Map() };
+    const portador = portadorAtual();
+    if (!portador || pausa || fase !== 'jogo') return pontosPorId;
+    if (fases[portador.time] !== 'ataque' || portador.funcao === 'goleiro') return pontosPorId;
+    const pontos = atacarAreaPeloLado({
+      time: portador.time,
+      portador: { x: portador.corpo.x, y: portador.corpo.y },
+      companheiros: atletas
+        .filter((a) => a.time === portador.time && a !== portador)
+        .map((a) => ({ num: a.num, funcao: a.funcao, x: a.corpo.x, y: a.corpo.y })),
+      linhaDefensiva: linhasDefensivas[portador.time],
+      ativo: anteriores[portador.time].size > 0,
+    });
+    areasAnteriores[portador.time] = pontos;
+    for (const [num, p] of pontos) pontosPorId.set(`${portador.time}-${num}`, p);
+    return pontosPorId;
   }
 
   /** IA de posicionamento: cada jogador vai para o alvo da fase do time. */
@@ -1090,8 +1481,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     // D32: a D31 (defesa atrás da linha da bola) só vale com a bola rolando; nas bolas paradas manda o posicionamento delas.
     const rolando = fase === 'jogo';
     const alvos = {
-      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola, rolando),
-      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola, rolando),
+      casa: alvosDoTime(esquemas.casa, 'casa', fases.casa, bola, rolando, deSaida.casa),
+      visitante: alvosDoTime(esquemas.visitante, 'visitante', fases.visitante, bola, rolando, deSaida.visitante),
     };
     // Bola solta em jogo: só o jogador de linha mais próximo de cada time vai nela.
     const solta = dono === null && !pausa && fase === 'jogo';
@@ -1105,22 +1496,39 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
           Math.hypot(bola.vx, bola.vy) < VELOCIDADE_BOLA_PARADA ? perseguidoresAnteriores : undefined,
         )
       : { casa: null, visitante: null };
+    // B43 (D41): no toque curto da condução em velocidade, pelo time dele quem vai na bola é quem a tocou (D12, sem frenagem).
+    if (solta && toque) perseguidores[toque.time] = toque.id;
     // Passe rolando: pelo time do passe, quem vai na bola é o destinatário (D12, sem frenagem).
     if (solta && passePendente && passePendente.para !== null) {
       const receptor = atleta(passePendente.para);
       if (receptor.id !== passePendente.de) perseguidores[receptor.time] = receptor.id;
     }
     perseguidoresAnteriores = { casa: perseguidores.casa, visitante: perseguidores.visitante };
+    // B30 (D28): com a bola em jogo e o time em ataque, os companheiros mais próximos do portador abrem linha de passe.
+    const linhasAbertas = abrirLinhasDoPortador(fases, alvos);
+    // B39 (D35): portador aberto no último terço → companheiros de ataque na grande área (têm prioridade sobre a linha de passe).
+    const naAreaAdversaria = atacarAreaDoPortador(fases);
+    // B40 (D38): linha de impedimento de cada time (só com a bola rolando e fora das cobranças sem impedimento, B4).
+    const linhasImpedimento = linhasDeImpedimento();
+    // B41 (D39): a corrida só vale enquanto o dono da bola é o que a motivou (passe, chute ou toque curto a encerram).
+    const correndo = corrida && portadorAtual()?.id === corrida.portador ? corrida : null;
     const ordens = {
       casa: ordensDoTime('casa', alvos.casa, perseguidores),
       visitante: ordensDoTime('visitante', alvos.visitante, perseguidores),
     };
     for (const a of atletas) {
       a.passagem = false;
+      a.desvio = null;
       if (cobradorDaSaida === a) {
         // B25: o cobrador da saída fica na bola até o primeiro toque (que é o passe).
         a.alvo = { x: bola.x, y: bola.y };
         a.estado = pausa ? 'reposicao' : 'com_bola';
+        continue;
+      }
+      if (pausa && pausa.saida === a) {
+        // B31: o futuro cobrador da saída anda até a bola durante a pausa do gol (depois é só posto nela).
+        a.alvo = { x: pausa.proxima.x, y: pausa.proxima.y };
+        a.estado = 'posicionando';
         continue;
       }
       if (pausa && pausa.cobrador === a) {
@@ -1131,7 +1539,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       }
       if (perseguidores[a.time] === a.id) {
         a.alvo = pontoDeInterceptacao(a.corpo, bola);
-        a.estado = 'disputando';
+        // B43: quem corre atrás do próprio toque segue 'com_bola' (a posse é dele); os demais disputam.
+        a.estado = toque && toque.id === a.id ? 'com_bola' : 'disputando';
         a.passagem = true;
         continue;
       }
@@ -1174,6 +1583,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         // B8: o dono conduz para o espaço (chegada com freio: o alvo anda junto a cada decisão).
         a.alvo = { x: alvoConducao.x, y: alvoConducao.y };
         a.estado = 'com_bola';
+        a.passagem = conducaoLivre;
         continue;
       }
       const ordem = ordens[a.time].get(a.num);
@@ -1182,15 +1592,38 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
         // D31: na defesa a marcação por zona e a cobertura também ficam atrás da linha da bola (quem pressiona,
         // o marcador individual e quem é de saída ficam isentos); só com a bola rolando (D32).
         const individual = ordem.estado === 'marcando' && a.esquema.marcacao.tipo === 'individual';
-        if (rolando && fases[a.time] === 'defesa' && ordem.estado !== 'pressionando' && !individual && !deSaida[a.time].has(a.num)) {
+        if (recuaAtrasDaBola({ fase: fases[a.time], bolaRolando: rolando, id: a.num, deSaida: deSaida[a.time], estado: ordem.estado, individual })) {
           a.alvo = alvoAtrasDaBola(a.alvo, bola, a.time);
         }
         a.estado = ordem.estado;
         a.passagem = ordem.passagem;
         continue;
       }
-      const alvo = /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
+      const deLinhaOuArea = naAreaAdversaria.get(a.id) ?? linhasAbertas.get(a.id);
+      let alvo = deLinhaOuArea ?? /** @type {{ x: number, y: number }} */ (alvos[a.time].get(a.num));
+      // B40 (D38): com a bola rolando e o time em ataque, quem está sem a bola não fica além da linha de impedimento
+      // (alvo a 0,5 m antes dela; quem já está além volta). O portador e o goleiro ficam de fora.
+      let voltando = false;
+      if (correndo && correndo.id === a.id) {
+        // B41 (D39): quem corre para quebrar a linha vai ao ponto de trás dela sem frear; o limite da D38 não o puxa de volta.
+        a.alvo = { x: correndo.destino.x, y: correndo.destino.y };
+        a.passagem = true;
+        a.estado = 'posicionando';
+        continue;
+      }
+      if (linhasImpedimento && fases[a.time] === 'ataque' && a.id !== dono) {
+        const linha = linhasImpedimento[a.time];
+        // B42 (D40): a progressão leva o alvo de posicionamento mais adiante; o limite da linha (D38) vem depois e vale sempre.
+        if (!deLinhaOuArea) alvo = alvoAdiantado(alvo, a.time, progressoes[a.time]);
+        alvo = alvoAteALinha(alvo, a.time, linha);
+        const volta = alvoDeVolta(a.corpo, alvo, a.time, linha);
+        if (volta) {
+          alvo = volta;
+          voltando = true;
+        }
+      }
       a.alvo = { x: alvo.x, y: alvo.y };
+      if (voltando) a.passagem = true;
       a.estado = a.id === dono ? 'com_bola' : fases[a.time] === 'transicao' ? 'transicao' : 'posicionando';
     }
     // D15: o alvo de todo jogador fica no campo com a margem (inclusive o de passagem, sem frenagem).
@@ -1203,6 +1636,70 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       for (const a of atletas) {
         if (a.alvo && a !== cobradorDaSaida) a.alvo = restringirNaSaida(a.alvo, a.time, a.time !== timeSaida);
       }
+      // B31: na pausa do gol o futuro cobrador vai à bola; ninguém mais espera onde ele vai chegar.
+      if (pausa && pausa.saida) {
+        for (const a of atletas) {
+          if (!a.alvo || a === pausa.saida) continue;
+          const ponto = pausa.proxima;
+          const dx = a.alvo.x - ponto.x;
+          if (Math.hypot(dx, a.alvo.y - ponto.y) >= RAIO_LIVRE_COBRADOR) continue;
+          const dy = Math.sqrt(RAIO_LIVRE_COBRADOR * RAIO_LIVRE_COBRADOR - dx * dx);
+          a.alvo = { x: a.alvo.x, y: ponto.y + (a.alvo.y >= ponto.y ? dy : -dy) };
+        }
+        separarAlvosDaSaida(timeSaida);
+      }
+    }
+    // B34: no jogo todo, quem tem um corpo parado no caminho do seu alvo contorna (caminhoSemTravar, B27).
+    contornarCompanheirosParados();
+  }
+
+  /**
+   * B34: quem vai a um alvo de posicionamento, marcação ou cobertura com um corpo assentado no caminho (já
+   * no próprio alvo e quase parado) contorna esse corpo em vez de empurrá-lo ou ficar preso atrás (mesmo
+   * desvio do escanteio, B27). O desvio (`a.desvio`) só guia o movimento, sem frear; o `alvo` do snapshot não muda. Vale para quem não tem tarefa na bola nem
+   * na reposição. Os assentados são medidos antes de qualquer desvio, com os alvos originais: assim o
+   * conjunto não oscila de um passo de IA para o outro.
+   */
+  function contornarCompanheirosParados() {
+    // Na saída de bola (D25) o alvo é restrito à região da saída e o corpo é projetado nela: sem desvio.
+    const timeSaida = timeDaSaida();
+    if (timeSaida !== null) return;
+    const parados = atletas
+      .filter((o) => o.alvo && Math.hypot(o.corpo.vx, o.corpo.vy) < VELOCIDADE_PARADO_DESVIO && Math.hypot(o.corpo.x - o.alvo.x, o.corpo.y - o.alvo.y) < DIST_ASSENTADO_DESVIO)
+      .map((o) => ({ id: o.id, x: o.corpo.x, y: o.corpo.y }));
+    if (parados.length === 0) return;
+    for (const a of atletas) {
+      if (!a.alvo || a.passagem || a.funcao === 'goleiro') continue;
+      if (a.estado !== 'posicionando' && a.estado !== 'marcando' && a.estado !== 'cobrindo' && a.estado !== 'transicao') continue;
+      if (escanteio && escanteio.alvos.has(a.id)) continue;
+      const caminho = caminhoSemTravar({ x: a.corpo.x, y: a.corpo.y }, a.alvo, parados.filter((o) => o.id !== a.id));
+      if (!caminho.desvio) continue;
+      // Dentro do campo (com folga): o desvio sem frenagem passa direto pelo ponto e não pode levar ninguém além da linha.
+      const ponto = { x: limitar(caminho.x, MARGEM_DESVIO, CAMPO.comprimento - MARGEM_DESVIO), y: limitar(caminho.y, MARGEM_DESVIO, CAMPO.largura - MARGEM_DESVIO) };
+      a.desvio = ponto;
+    }
+  }
+
+  /**
+   * B31: a projeção na região da saída achata alvos distintos sobre a mesma borda (linha do meio-campo, círculo);
+   * dois jogadores com o mesmo alvo se travam e nenhum chega. Afasta em y os alvos a menos de 1 m um do outro.
+   * @param {Time} timeSaida
+   */
+  function separarAlvosDaSaida(timeSaida) {
+    const comAlvo = atletas.filter((a) => a.alvo && a !== pausa?.saida);
+    for (let volta = 0; volta < 4; volta++) {
+      let mexeu = false;
+      for (let i = 0; i < comAlvo.length; i++) {
+        for (let k = i + 1; k < comAlvo.length; k++) {
+          const p = comAlvo[i].alvo;
+          const b = comAlvo[k];
+          if (Math.hypot(p.x - b.alvo.x, p.y - b.alvo.y) >= DIST_SEPARACAO_ALVOS) continue;
+          const y = limitar(p.y + (b.alvo.y >= p.y ? 1 : -1) * DIST_SEPARACAO_ALVOS, 0, CAMPO.largura);
+          b.alvo = restringirNaSaida({ x: b.alvo.x, y }, b.time, b.time !== timeSaida);
+          mexeu = true;
+        }
+      }
+      if (!mexeu) break;
     }
   }
 
@@ -1242,10 +1739,15 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   function passo() {
     if (terminou()) return;
     const portador = dono !== null && !pausa ? atleta(dono) : null;
-    // B18/B22: o goleiro com a bola na mão não leva a bola além das linhas (nem para o próprio gol); é contido
-    // antes da separação de colisão (D11), para que o adversário colado nele não o empurre de volta para fora.
-    const conterGoleiro = portador && portador.funcao === 'goleiro' ? () => conterComBola(portador.corpo) : undefined;
-    passoJogadores(corpos, atletas.map((a) => a.alvo), DT, atletas.map((a) => a.passagem), conterGoleiro);
+    // B18/B22/B23: quem está com a bola (goleiro ou jogador de linha conduzindo) não a leva além das linhas:
+    // é contido antes da separação de colisão (D11), para que o adversário colado nele não o empurre de volta
+    // para fora; a bola acompanha o dono, então frear o corpo na linha freia a bola.
+    const conterPortador = portador
+      ? () => conterComBola(portador.corpo, portador.funcao === 'goleiro' ? MARGEM_COM_BOLA : MARGEM_PORTADOR_LINHA)
+      : undefined;
+    // B34: o desvio não corta caminho sem frear na saída de bola (D25): lá o corpo é projetado na região permitida.
+    const semFreio = timeDaSaida() === null;
+    passoJogadores(corpos, atletas.map((a) => a.desvio ?? a.alvo), DT, atletas.map((a) => a.passagem || (semFreio && a.desvio !== null)), conterPortador);
     forcarPosicaoDaSaida();
     if (pausa) {
       // Reposição ou gol: a bola espera parada no ponto.
@@ -1259,16 +1761,20 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       bola.vz = 0;
     } else {
       passoBola(bola, DT);
+      // B43 (B23): a bola do toque curto não passa das linhas (freia na linha, como o portador): o toque não manda a bola para fora.
+      if (toque) conterComBola(bola, MARGEM_PORTADOR_LINHA);
     }
     passos += 1;
     if (terminou()) fase = 'fim';
     else if (pausa) {
       if (escanteio && passos >= pausa.fim) colocarRetardatarios();
-      if (passos >= pausa.fim || (pausa.minimo !== undefined && passos >= pausa.minimo && escanteioPronto())) encerrarPausa();
+      const pronta = escanteio ? escanteioPronto() : saidaPronta();
+      if (passos >= pausa.fim || (pausa.minimo !== undefined && passos >= pausa.minimo && pronta)) encerrarPausa();
     } else verificarSaida();
     if (!pausa && fase === 'jogo') {
-      if (dono === null) tentarDominios();
-      else tentarDesarmes(atleta(dono));
+      if (dono === null) {
+        if (!cortarCruzamentoEmVoo()) tentarDominios();
+      } else tentarDesarmes(atleta(dono));
     }
     ultima.x = bola.x;
     ultima.y = bola.y;
@@ -1276,6 +1782,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     // A posse é vigiada a cada passo, para a transição contar do instante exato da perda.
     atualizarMemoriaFases(memoriaFases, posse(), passos / TEMPO.fisicaHz);
     if (passos % PASSOS_POR_IA === 0) {
+      atualizarCorrida();
       agirComBola();
       decidirAlvos();
     }
@@ -1314,6 +1821,8 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     registrarPasse,
     registrarChute,
     espirros,
+    inicioPosse: () => inicioPosse,
+    progresso: () => (progresso ? { dist: progresso.dist, t: progresso.t } : null),
   };
   return { sim, interno };
 }

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { alcancePressao, aoAlcance, ordensDefensivas, quantosPressionam } from '../../src/sim/ia/marcacao.js';
-import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
+import {  } from '../../src/sim/ia/posicionamento.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 /** D18: bordas do alcance da pressao (testador). */
 
@@ -94,7 +95,7 @@ test('partida com cada formacao pronta de visitante e pressao 0..1: pressao so a
       assert.ok(p.length <= quantosPressionam(pressao), `t=${s.t}`);
       for (const j of p) {
         const d = Math.min(
-          ...['defesa', 'transicao'].map((f) => dist(alvosDoTime(visitante, 'visitante', f, s.bola).get(j.num), port)),
+          ...['defesa', 'transicao'].map((f) => dist(alvosComSaida(visitante, 'visitante', f, s.bola).get(j.num), port)),
         );
         assert.ok(d <= alcance + 1e-9, `forma ${k} pressao ${pressao} t=${s.t} ${j.id}: ${d.toFixed(2)} m`);
       }

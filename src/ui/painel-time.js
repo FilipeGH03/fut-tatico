@@ -3,8 +3,8 @@
 import { PARAMETROS_TIME, PASSO_TIME, comParametroTime } from './time-esquemas.js';
 
 /**
- * Painel dos parâmetros do time (DOM): quatro controles deslizantes (altura da
- * linha, compactação, largura e pressão). Monta uma vez e depois só sincroniza
+ * Painel dos parâmetros do time (DOM): controles deslizantes (altura da linha,
+ * compactação, largura, pressão e progressão). Monta uma vez e depois só sincroniza
  * os valores com o esquema; cada movimento volta para quem montou o painel por
  * `aoEditar`, como uma função pura sobre o esquema. Não tem regra de jogo.
  */
@@ -44,7 +44,8 @@ export function criarPainelTime(raiz, opcoes) {
     saida.setAttribute('for', id);
     entrada.addEventListener('input', () => aoEditar((e) => comParametroTime(e, campo, Number(entrada.value))));
     sincronizadores.push((e) => {
-      const v = e.time[campo];
+      // Esquema antigo sem o campo (D40) mostra 0%, como o núcleo lê.
+      const v = e.time[campo] ?? 0;
       entrada.value = String(v);
       saida.textContent = pct(v);
     });

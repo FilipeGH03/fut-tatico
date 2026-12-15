@@ -362,8 +362,9 @@ test('simulacao: perto da area com angulo chuta (evento chute com mira no gol)',
 });
 
 test('simulacao: sem opcao o portador conduz (com_bola, alvo a 5 m) e a bola vai com ele', () => {
-  // Ninguém da casa por perto e as opções para trás são ruins: conduz rumo ao gol.
-  const { sim, interno } = montar({ portador: 'casa-8', colocar: { 'casa-8': [60, 34] } });
+  // Ninguém da casa por perto e as opções para trás são ruins: conduz rumo ao gol. B43 (D41): com um adversário a 4,5 m ao lado (sem campo
+  // livre à frente) ele conduz colada; com o campo livre daria o toque curto (conducao-velocidade.test.js).
+  const { sim, interno } = montar({ portador: 'casa-8', colocar: { 'casa-8': [60, 34], 'visitante-5': [60, 38.5] } });
   const x0 = interno.corpo('casa-8').x;
   sim.avancar(0.5);
   const e = sim.estado();

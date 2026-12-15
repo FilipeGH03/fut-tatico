@@ -3,6 +3,7 @@
 import { CAMPO } from '../../nucleo/campo.js';
 import { deMetros, paraMetros } from '../../nucleo/esquema.js';
 import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
+import { xAtaque } from '../regras.js';
 
 /**
  * IA de posicionamento por fase (B5). Funções puras: quem guarda o estado é a
@@ -36,8 +37,12 @@ import { limitar, limitarAoCampoMetros } from '../../nucleo/util.js';
  *    da linha (passo 4) continua; vale o menor dos dois. Quem pressiona e o
  *    marcador individual (B6) têm ordem própria e não usam este alvo; o alvo da
  *    marcação por zona e da cobertura recebe a mesma regra na simulação
- *    ({@link alvoAtrasDaBola});
+ *    ({@link alvoAtrasDaBola}), as duas pelo predicado único {@link recuaAtrasDaBola};
  * 6. limite: jogador de linha dentro do campo, goleiro dentro da própria grande área.
+ *
+ * Fora de {@link alvosDoTime}, a simulação ainda segura quem ataca sem a bola antes da
+ * linha de impedimento (D38, B40): {@link linhaDeImpedimento}, {@link alvoAteALinha} e {@link alvoDeVolta}, depois
+ * do alvo da linha de passe (B30) e do ataque à área (B39).
  *
  * O goleiro só usa os passos 1, 3 e 6 (a posição dele de verdade entra com B9).
  *
@@ -74,6 +79,15 @@ export const FUNCOES_SAIDA = Object.freeze(['atacante', 'ponta']);
 
 /** D31: N máximo de jogadores de saída (com compactação 0 e alturaLinha 1). */
 export const SAIDA_MAX = 3;
+
+/** D38: folga (m) entre o alvo de quem ataca sem a bola e a linha de impedimento. */
+export const FOLGA_IMPEDIMENTO = 0.5;
+
+/**
+ * D38: quem está além do limite da linha de impedimento volta correndo para um ponto {@link RECUO_VOLTA} m atrás do
+ * alvo limitado, sem frear na chegada (passagem, D12): com a frenagem de chegada o jogador pararia ainda impedido.
+ */
+export const RECUO_VOLTA = 6;
 
 /** Funções que formam a linha defensiva. */
 export const FUNCOES_LINHA = Object.freeze(['zagueiro', 'lateral']);
@@ -229,15 +243,82 @@ export function alvoAtrasDaBola(alvo, bola, time) {
 }
 
 /**
+ * D31 e D32: o predicado único da regra do recuo atrás da bola: este jogador
+ * tem o alvo levado para trás da linha da bola ({@link alvoAtrasDaBola})? Só na
+ * defesa e com a bola rolando; ficam isentos quem pressiona o portador, o
+ * marcador individual e os jogadores de saída. Quem chama (o posicionamento
+ * básico e as ordens de marcação/cobertura da simulação) usa só este.
+ * @param {object} p
+ * @param {Fase} p.fase fase do time
+ * @param {boolean} p.bolaRolando fase de jogo `jogo` (D32)
+ * @param {number} p.id id do jogador no esquema
+ * @param {ReadonlySet<number>} p.deSaida {@link jogadoresDeSaida} do esquema, calculado uma vez por quem chama
+ * @param {string | null} [p.estado] estado da ordem de marcação, se houver (`pressionando` é isento)
+ * @param {boolean} [p.individual] marcação individual (isenta, D21)
+ * @returns {boolean}
+ */
+export function recuaAtrasDaBola({ fase, bolaRolando, id, deSaida, estado = null, individual = false }) {
+  return fase === 'defesa' && bolaRolando && estado !== 'pressionando' && !individual && !deSaida.has(id);
+}
+
+/**
+ * D38: a linha de impedimento de quem ataca, no eixo de ataque do time (m, 0 no próprio gol): a mais adiantada entre
+ * o penúltimo adversário (o goleiro conta), a bola e o meio-campo. É o limite de `estaImpedido` (regras.js).
+ * Com menos de 2 adversários não há impedimento: `Infinity`.
+ * @param {Lado} time o time que ataca
+ * @param {{ x: number }} bola
+ * @param {ReadonlyArray<{ x: number }>} adversarios os 11 adversários (com o goleiro)
+ * @returns {number}
+ */
+export function linhaDeImpedimento(time, bola, adversarios) {
+  if (adversarios.length < 2) return Infinity;
+  const a = adversarios.map((j) => xAtaque(time, j.x)).sort((p, q) => q - p);
+  return Math.max(a[1], xAtaque(time, bola.x), CAMPO.comprimento / 2);
+}
+
+/**
+ * D38: o alvo (m) de quem ataca sem a bola, levado para {@link FOLGA_IMPEDIMENTO} m antes da linha de impedimento se
+ * estiver além dela. Alvo no próprio campo, ou já antes da folga, não muda. Só o x muda.
+ * @param {Ponto} alvo m
+ * @param {Lado} time o time que ataca
+ * @param {number} linha {@link linhaDeImpedimento}
+ * @returns {Ponto}
+ */
+export function alvoAteALinha(alvo, time, linha) {
+  const r = xAtaque(time, alvo.x);
+  const limite = linha - FOLGA_IMPEDIMENTO;
+  if (r <= CAMPO.comprimento / 2 || r <= limite) return alvo;
+  return { x: time === 'casa' ? limite : CAMPO.comprimento - limite, y: alvo.y };
+}
+
+/**
+ * D38: para onde corre, sem frear (passagem), quem está além do limite da linha de impedimento (`linha − FOLGA_IMPEDIMENTO`):
+ * {@link RECUO_VOLTA} m atrás do alvo limitado ({@link alvoAteALinha}), com o y do alvo. `null` se ele está antes do
+ * limite ou no próprio campo (até o meio-campo): segue o alvo normal.
+ * @param {Ponto} corpo m, posição do jogador
+ * @param {Ponto} alvo m, o alvo já limitado por {@link alvoAteALinha}
+ * @param {Lado} time o time que ataca
+ * @param {number} linha {@link linhaDeImpedimento}
+ * @returns {Ponto | null}
+ */
+export function alvoDeVolta(corpo, alvo, time, linha) {
+  const r = xAtaque(time, corpo.x);
+  if (r <= CAMPO.comprimento / 2 || r <= linha - FOLGA_IMPEDIMENTO) return null;
+  const rx = Math.min(xAtaque(time, alvo.x), linha - FOLGA_IMPEDIMENTO) - RECUO_VOLTA;
+  return { x: time === 'casa' ? rx : CAMPO.comprimento - rx, y: alvo.y };
+}
+
+/**
  * Posições-alvo de todos os jogadores do time, em metros.
  * @param {Esquema} esquema
  * @param {Lado} time
  * @param {Fase} fase
  * @param {Ponto} bola posição da bola em metros
- * @param {boolean} [bolaRolando] D32: a D31 (atrás da linha da bola) só vale com a bola rolando (fase de jogo `jogo`)
+ * @param {boolean} bolaRolando D32: a D31 (atrás da linha da bola) só vale com a bola rolando (fase de jogo `jogo`)
+ * @param {ReadonlySet<number>} deSaida D31: {@link jogadoresDeSaida} do esquema, calculado uma vez por quem chama
  * @returns {Map<number, Ponto>} id do esquema → alvo em metros
  */
-export function alvosDoTime(esquema, time, fase, bola, bolaRolando = true) {
+export function alvosDoTime(esquema, time, fase, bola, bolaRolando, deSaida) {
   const { compactacao, largura, alturaLinha } = esquema.time;
   const k = compactacao * DESLIZE;
   const fL = fatorLargura(largura);
@@ -247,9 +328,6 @@ export function alvosDoTime(esquema, time, fase, bola, bolaRolando = true) {
   );
 
   const linha = linhaDefensiva(esquema);
-  const atras = fase === 'defesa' && bolaRolando;
-  const deSaida = atras ? jogadoresDeSaida(esquema) : new Set();
-  const atrasDaBola = limiteAtrasDaBola(b.x * CAMPO.comprimento) / CAMPO.comprimento;
 
   /** @type {Map<number, Ponto>} */
   const alvos = new Map();
@@ -266,12 +344,12 @@ export function alvosDoTime(esquema, time, fase, bola, bolaRolando = true) {
       y = limitar(y, AREA.yMin, AREA.yMax);
     } else {
       if (fase === 'defesa' && linha.has(j.id)) x = Math.min(x, tetoLinha(foto.x, alturaLinha));
-      if (atras && !deSaida.has(j.id)) x = Math.min(x, atrasDaBola);
       x = limitar(x, 0, 1);
       y = limitar(y, 0, 1);
     }
-    const m = paraMetros({ x, y }, time);
-    alvos.set(j.id, limitarAoCampoMetros(m));
+    let m = limitarAoCampoMetros(paraMetros({ x, y }, time));
+    if (!goleiro && recuaAtrasDaBola({ fase, bolaRolando, id: j.id, deSaida })) m = alvoAtrasDaBola(m, bola, time);
+    alvos.set(j.id, m);
   }
   return alvos;
 }

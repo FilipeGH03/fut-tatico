@@ -42,7 +42,7 @@ function adiantarFotoDeDefesa(e) {
  */
 export function retranca541() {
   const e = criarEsquema('5-4-1', 'Retranca 5-4-1');
-  e.time = { alturaLinha: 0.3, compactacao: 0.85, largura: 0.45, pressao: 0.3 };
+  e.time = { alturaLinha: 0.3, compactacao: 0.85, largura: 0.45, pressao: 0.3, progressao: 0 };
   for (const j of e.jogadores) {
     if (j.funcao === 'goleiro') continue;
     j.marcacao = { tipo: 'zona', raio: j.funcao === 'atacante' ? 15 : 10 };
@@ -64,7 +64,7 @@ export function retranca541() {
  */
 export function posse433() {
   const e = criarEsquema('4-3-3', 'Posse 4-3-3');
-  e.time = { alturaLinha: 0.6, compactacao: 0.7, largura: 0.8, pressao: 0.6 };
+  e.time = { alturaLinha: 0.6, compactacao: 0.7, largura: 0.8, pressao: 0.6, progressao: 0 };
   for (const j of e.jogadores) {
     if (j.funcao === 'goleiro') {
       definirEstilo(j, { passeCurto: 0.8, lancamento: 0.15, conducao: 0, chute: 0.05 });
@@ -91,7 +91,7 @@ export function posse433() {
  */
 export function pressaoAlta442() {
   const e = criarEsquema('4-4-2', 'Pressão alta 4-4-2');
-  e.time = { alturaLinha: 0.72, compactacao: 0.8, largura: 0.6, pressao: 0.9 };
+  e.time = { alturaLinha: 0.72, compactacao: 0.8, largura: 0.6, pressao: 0.9, progressao: 0 };
   for (const j of e.jogadores) {
     if (j.funcao === 'goleiro') continue;
     j.marcacao = { tipo: 'zona', raio: 18 };

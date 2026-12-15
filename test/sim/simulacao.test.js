@@ -6,7 +6,8 @@ import { criarNucleoBolaSolta, criarSimulacaoBolaSolta } from '../fixtures/bola-
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { retranca541 } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
-import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
+import {  } from '../../src/sim/ia/posicionamento.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 const FASES = ['saida', 'jogo', 'lateral', 'escanteio', 'tiro_meta', 'tiro_livre', 'gol', 'fim'];
 const ESTADOS = ['posicionando', 'marcando', 'cobrindo', 'pressionando', 'disputando', 'com_bola', 'transicao', 'reposicao'];
@@ -227,7 +228,7 @@ test('posicao inicial: foto de defesa, visitante espelhado; alvo: posicionamento
   const casa = criarEsquema('4-3-3');
   const visitante = retranca541();
   const e = criarSimulacaoBolaSolta({ casa, visitante, seed: 1 }).estado();
-  const alvos = alvosDoTime(casa, 'casa', 'transicao', e.bola);
+  const alvos = alvosComSaida(casa, 'casa', 'transicao', e.bola);
   for (const j of casa.jogadores) {
     const s = e.jogadores.find((x) => x.id === `casa-${j.id}`);
     const p = paraMetros(j.posicoes.defesa, 'casa');
@@ -252,14 +253,18 @@ test('IA de posicionamento: jogadores convergem para o alvo dentro do campo', ()
   // Com marcação e pressão (B6) a partida não para: depois de 100 s de jogo a bola fica parada no alto (ninguém domina)
   // por 15 s e todos os alvos se assentam. O instante muda quando a trajetória muda: B24 (D24) tirou de 60 s para 70 s
   // (dois jogadores se empurravam); B33 (D31/D32) de 70 s para 100 s (aos 70 s visitante-10 fica preso a 2,7 m do alvo),
-  // provisório até a B34; B29 (D28, condução para o espaço) de 100 s para 50 s (aos 60, 70, 80, 90 e 100 s algum jogador fica a mais de 0,5 m do alvo; aos 50 s não).
+  // B34 (desvio de companheiro parado no jogo todo) deixou 60, 65, 70, 75, 80 e 90 s convergindo; B29 (D28, condução para o espaço) de 100 s para 50 s (aos 60, 70, 80, 90 e 100 s algum jogador fica a mais de 0,5 m do alvo; aos 50 s não);
+  // B30 (D28, companheiros abrem linha de passe) de 50 s para 70 s (aos 50 s visitante-9 fica a mais de 0,5 m do alvo; aos 70 s ninguém);
+  // B38 (portador sem avanço decide) de 70 s para 75 s (aos 70 s casa-10 fica a 20 m do alvo; aos 75 s ninguém).
+  // B39 (D35, escanteio sai do jogo) de 75 s para 95 s (aos 75 s casa-10 fica a 1,5 m do alvo; aos 95 s ninguém).
+  // B43 (D41, toque curto da condução em velocidade) de 95 s para 85 s (aos 70, 75 e 80 s algum jogador fica a mais de 0,5 m do alvo; aos 85 s ninguém).
   const { sim, interno } = criarNucleoBolaSolta({
     casa: criarEsquema('4-3-3'),
     visitante: retranca541(),
     seed: 42,
     duracao: 300,
   });
-  sim.avancar(50);
+  sim.avancar(85);
   for (let i = 0; i < 15 * 60; i++) {
     const dono = sim.estado().bola.dono;
     if (dono) interno.registrarChute({ de: dono, xDest: 60, yDest: 30 });
@@ -290,8 +295,10 @@ test('zonas sem oscilacao (B15): seed 42, 4-3-3 x 5-4-1, bola parada no alto: de
     seed: 42,
     duracao: 300,
   });
-  // B29: aos 60, 70, 80 e 100 s a nova trajetória tem uma troca depois dos 5 s; aos 50 s não.
-  sim.avancar(50);
+  // B29: aos 60, 70, 80 e 100 s a nova trajetória tinha uma troca depois dos 5 s; aos 50 s não. B30: agora aos 50, 60, 80 e 110 s há troca; aos 70 s não.
+  // B31: agora aos 50, 60, 70, 110 e 120 s há troca; aos 80, 90 e 100 s não.
+  // B40 (D38): agora aos 65, 70, 80 e 90 s há troca; aos 50, 55, 60, 75, 85, 95, 100, 105, 110 e 120 s não.
+  sim.avancar(85);
   const inicio = sim.estado().t;
   /** @type {Map<string, string>} */
   const ultimo = new Map();

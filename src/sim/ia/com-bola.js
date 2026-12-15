@@ -5,6 +5,8 @@ import { distanciaParadaBola, tempoBola, tempoChegada } from '../../nucleo/cinem
 import { limitar, limitar01, limitarAoCampoMetros } from '../../nucleo/util.js';
 import { ARRASTO_K as K, criarBola, lancar, passoBola } from '../bola.js';
 import { estaImpedido, xAtaque } from '../regras.js';
+import { bonusConducao, bonusPasse } from './progressao.js';
+import { ANTECIPACAO_PROFUNDIDADE, pontoAdiantado } from './quebra-linha.js';
 
 /**
  * IA com a bola (B8): passe por pontuação, condução e chute. Funções puras: quem
@@ -72,6 +74,11 @@ import { estaImpedido, xAtaque } from '../regras.js';
  *   passa para o melhor companheiro mesmo abaixo do limiar (chute perto do gol continua valendo)
  * @property {boolean} [passeObrigatorio] saída de bola (B16): o primeiro toque é um passe para o melhor
  *   companheiro, sem chute nem condução (como o goleiro)
+ * @property {number} [progressao] B42 (D40): `time.progressao` (0-1, padrão 0); o passe que ganha terreno e o passo da
+ *   condução que avança ganham bônus proporcional a ela ({@link bonusPasse}, {@link bonusConducao}); com 0 nada muda
+ * @property {{ id: string, destino: Ponto }} [corrida] B41 (D39): o companheiro que corre para quebrar a linha de
+ *   impedimento e o ponto de trás da linha para onde ele corre; o passe para ele mira o ponto adiante da corrida
+ *   ({@link miraEmProfundidade}) e ganha {@link BONUS_PROFUNDIDADE}
  *
  * @typedef {object} OpcaoPasse
  * @property {string} para id do companheiro
@@ -120,6 +127,13 @@ export const PESO_DISTANCIA = 0.05;
 export const DIST_IDEAL = Object.freeze({ passeCurto: 25, lancamento: 38, cruzamento: 32 });
 /** Pontos tirados do passe pelo alto (menos preciso que o rasteiro). */
 export const PENALIDADE_AEREO = 0.15;
+/**
+ * Cruzamento (B39, D35): quem chega pelo lado do último terço com companheiro na grande área cruza mais. O cruzamento
+ * ganha {@link BONUS_CRUZAMENTO} pontos e o risco de interceptação pesa {@link PESO_RISCO_CRUZAMENTO} em vez de
+ * {@link PESO_RISCO}: a área é sempre disputada, o risco medido no ponto de queda já é alto e o ataque cruza assim mesmo.
+ */
+export const BONUS_CRUZAMENTO = 0.35;
+export const PESO_RISCO_CRUZAMENTO = 0.5;
 
 /** Faixa (m) do próprio gol em que o recuo é punido (medida a partir da linha de fundo, no destino do passe). */
 export const ZONA_RECUO = 25;
@@ -146,6 +160,10 @@ export const ESCALA_RISCO = 0.25;
 export const AMOSTRAS_LINHA = 10;
 /** Antecipação máxima (s) do movimento do companheiro na mira do passe. */
 export const ANTECIPACAO_MAX = 1;
+/** Pontos a mais no passe em profundidade para quem corre para quebrar a linha de impedimento (B41, D39). */
+export const BONUS_PROFUNDIDADE = 0;
+/** Quantas vezes a mira do passe em profundidade refaz a conta do tempo da bola (B41). */
+export const ITERACOES_PROFUNDIDADE = 3;
 /** Velocidade (m/s) com que o passe rasteiro deve chegar ao companheiro. */
 export const VELOCIDADE_CHEGADA = 5;
 
@@ -300,13 +318,27 @@ function tabelaAerea(toque) {
  * @param {number} distancia m
  * @returns {{ velocidade: number, angulo: number, alcance: number, tempo: number }}
  */
-export function parametrosAereos(toque, distancia) {
-  let melhor = tabelaAerea(toque)[0];
-  for (const l of tabelaAerea(toque)) {
+export function parametrosAereos(toque, distancia, angulo) {
+  const linhas = tabelaAerea(toque).filter((l) => angulo === undefined || l.angulo === angulo);
+  let melhor = linhas[0];
+  for (const l of linhas) {
     const d = Math.abs(l.alcance - distancia) - Math.abs(melhor.alcance - distancia);
     if (d < -1e-9 || (Math.abs(d) <= 1e-9 && l.velocidade < melhor.velocidade)) melhor = l;
   }
   return melhor;
+}
+
+/**
+ * Alcance máximo (m) do primeiro quique de um toque aéreo lançado no `angulo` dado (a maior velocidade da
+ * faixa da tabela para esse ângulo).
+ * @param {'lancamento' | 'cruzamento'} toque
+ * @param {number} angulo graus, inteiro dentro da faixa do toque
+ * @returns {number}
+ */
+export function alcanceMaximoAereo(toque, angulo) {
+  let max = -Infinity;
+  for (const l of tabelaAerea(toque)) if (l.angulo === angulo) max = Math.max(max, l.alcance);
+  return max;
 }
 
 /**
@@ -434,27 +466,52 @@ export function faltaPerseguidor(toque, origem, alvo, receptor) {
 }
 
 /**
+ * Mira do passe em profundidade (B41, D39): o ponto adiante da corrida de quem quebra a linha, onde ele estará
+ * quando a bola chegar. O tempo da bola depende da própria mira, então a conta repete {@link ITERACOES_PROFUNDIDADE}
+ * vezes; a antecipação vai até {@link ANTECIPACAO_PROFUNDIDADE} s (a do passe comum é {@link ANTECIPACAO_MAX}).
+ * @param {Time} time
+ * @param {Ponto} origem
+ * @param {JogadorIA} corredor
+ * @param {Ponto} destino ponto de trás da linha para onde ele corre
+ * @returns {Ponto}
+ */
+export function miraEmProfundidade(time, origem, corredor, destino) {
+  /** @type {Ponto} */
+  let alvo = { x: corredor.x, y: corredor.y };
+  for (let k = 0; k < ITERACOES_PROFUNDIDADE; k++) {
+    const t = Math.min(tempoDoToque(escolherToque(time, origem, alvo), origem, alvo), ANTECIPACAO_PROFUNDIDADE);
+    alvo = limitarAoCampoMetros(pontoAdiantado(corredor, destino, t));
+  }
+  return alvo;
+}
+
+/**
  * Pontuação de passe para cada companheiro não impedido (IDEIA 4.4), da maior
  * para a menor (empate: a ordem dos companheiros). A mira antecipa o movimento
- * do companheiro pelo tempo da bola (até {@link ANTECIPACAO_MAX} s).
+ * do companheiro pelo tempo da bola (até {@link ANTECIPACAO_MAX} s); a de quem corre para quebrar
+ * a linha de impedimento ({@link EntradaComBola.corrida}) vai ao ponto adiante da corrida
+ * ({@link miraEmProfundidade}) e ganha {@link BONUS_PROFUNDIDADE}.
  * @param {EntradaComBola} entrada
  * @returns {OpcaoPasse[]}
  */
-export function pontuarPasses({ time, portador, esquema, companheiros, adversarios }) {
+export function pontuarPasses({ time, portador, esquema, companheiros, adversarios, corrida, progressao = 0 }) {
   const origem = { x: portador.x, y: portador.y };
   /** @type {OpcaoPasse[]} */
   const opcoes = [];
   for (const c of companheiros) {
     if (c.id === portador.id) continue;
     if (estaImpedido(time, origem, c, adversarios)) continue;
-    // Mira: onde o companheiro estará quando a bola chegar (uma iteração basta).
+    const correndo = corrida && corrida.id === c.id ? corrida : null;
+    // Mira: onde o companheiro estará quando a bola chegar (uma iteração basta; na corrida em profundidade, várias).
     const t = Math.min(tempoDoToque(escolherToque(time, origem, c), origem, c), ANTECIPACAO_MAX);
-    const alvo = limitarAoCampoMetros({ x: c.x + c.vx * t, y: c.y + c.vy * t });
+    const alvo = correndo
+      ? miraEmProfundidade(time, origem, c, correndo.destino)
+      : limitarAoCampoMetros({ x: c.x + c.vx * t, y: c.y + c.vy * t });
     const toque = escolherToque(time, origem, alvo);
     const distancia = Math.hypot(alvo.x - origem.x, alvo.y - origem.y);
     const seta = esquema.passes.find((p) => p.para === c.num);
     const estilo = toque === 'passeCurto' ? esquema.estilo.passeCurto : esquema.estilo.lancamento;
-    const progressao = limitar(xAtaque(time, alvo.x) - xAtaque(time, origem.x), -PROGRESSAO_MAX, PROGRESSAO_MAX);
+    const avanco = limitar(xAtaque(time, alvo.x) - xAtaque(time, origem.x), -PROGRESSAO_MAX, PROGRESSAO_MAX);
     const risco = riscoDoPasse(toque, origem, alvo, adversarios);
     const recuo = limitar(xAtaque(time, origem.x) - xAtaque(time, alvo.x), 0, PROGRESSAO_MAX);
     const noRecuo = xAtaque(time, alvo.x) <= ZONA_RECUO ? (recuo / PROGRESSAO_MAX) : 0;
@@ -462,8 +519,11 @@ export function pontuarPasses({ time, portador, esquema, companheiros, adversari
       BASE_PASSE +
       PESO_SETA * (seta ? seta.peso : 0) +
       PESO_ESTILO * estilo +
-      PESO_PROGRESSAO * progressao -
-      PESO_RISCO * risco -
+      PESO_PROGRESSAO * avanco +
+      bonusPasse(progressao, avanco) +
+      (correndo ? BONUS_PROFUNDIDADE : 0) -
+      (toque === 'cruzamento' ? PESO_RISCO_CRUZAMENTO : PESO_RISCO) * risco +
+      (toque === 'cruzamento' ? BONUS_CRUZAMENTO : 0) -
       PESO_DISTANCIA * Math.max(0, distancia - DIST_IDEAL[toque]) -
       (toque === 'passeCurto' ? 0 : PENALIDADE_AEREO) -
       PESO_RECUO * noRecuo -
@@ -541,7 +601,7 @@ export function decidirComBola(entrada) {
   if (opcoes.length > 0 && (passeObrigatorio || entrada.semProgresso === true || opcoes[0].pontuacao >= LIMIAR_PASSE)) {
     return { tipo: 'passe', opcao: opcoes[0] };
   }
-  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios);
+  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios, entrada.progressao);
   // B20: parou num canto sem saída (a melhor condução não o leva a lugar nenhum): passa para o melhor, mesmo abaixo do limiar.
   const parado = Math.hypot(portador.vx, portador.vy) < VELOCIDADE_PARADO;
   if (opcoes.length > 0 && parado && Math.hypot(melhor.x - portador.x, melhor.y - portador.y) < DESLOC_MIN_CONDUCAO) {
@@ -589,10 +649,11 @@ function passeDeReserva({ time, portador, companheiros }) {
  * @param {Time} time
  * @param {Ponto} portador
  * @param {ReadonlyArray<Ponto>} adversarios
+ * @param {number} [progressao] B42 (D40): `time.progressao` (0-1); soma {@link bonusConducao} à nota de cada direção
  * @returns {Ponto}
  */
-export function alvoDeConducao(time, portador, adversarios) {
-  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios);
+export function alvoDeConducao(time, portador, adversarios, progressao = 0) {
+  const { melhor, melhorQueSai } = avaliarConducao(time, portador, adversarios, progressao);
   return melhorQueSai ?? melhor;
 }
 
@@ -603,7 +664,7 @@ export function alvoDeConducao(time, portador, adversarios) {
  * @param {Ponto} b
  * @returns {number}
  */
-function distanciaAoSegmento(p, a, b) {
+export function distanciaAoSegmento(p, a, b) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const c = dx * dx + dy * dy;
@@ -618,9 +679,10 @@ function distanciaAoSegmento(p, a, b) {
  * @param {Time} time
  * @param {Ponto} portador
  * @param {ReadonlyArray<Ponto>} adversarios
+ * @param {number} [progressao] B42 (D40): `time.progressao` (0-1), padrão 0
  * @returns {{ melhor: Ponto, melhorQueSai: Ponto | null }}
  */
-function avaliarConducao(time, portador, adversarios) {
+function avaliarConducao(time, portador, adversarios, progressao = 0) {
   const base = time === 'casa' ? 0 : Math.PI;
   /** @type {Ponto} */
   let melhor = { x: portador.x, y: portador.y };
@@ -659,7 +721,8 @@ function avaliarConducao(time, portador, adversarios) {
       (0.5 * avanco) / PASSO_CONDUCAO +
       espaco / ESPACO_MAX +
       (PESO_HORIZONTE * espacoLonge) / ESPACO_MAX +
-      pesoAfastar * afastar;
+      pesoAfastar * afastar +
+      bonusConducao(progressao, avanco);
     if (nota > melhorNota + 1e-12) {
       melhorNota = nota;
       melhor = p;
@@ -718,12 +781,13 @@ export function parametrosChute(distancia, finalizacao) {
  * @param {Toque} toque
  * @param {number} distancia m
  * @param {number} atributo `finalizacao` no chute (os demais toques não usam)
+ * @param {number} [angulo] graus fixos para o toque aéreo (ex.: o cruzamento do escanteio, D27); sem ele, o da tabela
  * @returns {{ velocidade: number, angulo: number }}
  */
-export function parametrosToque(toque, distancia, atributo = 0.5) {
+export function parametrosToque(toque, distancia, atributo = 0.5, angulo) {
   if (toque === 'chute') return parametrosChute(distancia, atributo);
   if (toque === 'passeCurto') return { velocidade: velocidadePasseRasteiro(distancia), angulo: TOQUES.passeCurto.angulo[0] };
-  const p = parametrosAereos(toque, distancia);
+  const p = parametrosAereos(toque, distancia, angulo);
   return { velocidade: p.velocidade, angulo: p.angulo };
 }
 
@@ -738,12 +802,14 @@ export function parametrosToque(toque, distancia, atributo = 0.5) {
  * @param {Ponto} p.alvo mira, m
  * @param {number} p.atributo `passe` (passes) ou `finalizacao` (chute), 0-1
  * @param {number} p.pressao 0-1 ({@link pressaoSobre})
+ * @param {number} [p.angulo] graus fixos (toque aéreo): a velocidade sai da tabela nesse ângulo e o ângulo
+ *   não recebe desvio (o desvio de ângulo ainda consome o seu sorteio, para o número de sorteios não mudar)
  * @param {Aleatorio} aleatorio
  * @returns {Execucao}
  */
-export function executarToque({ toque, origem, alvo, atributo, pressao }, aleatorio) {
+export function executarToque({ toque, origem, alvo, atributo, pressao, angulo }, aleatorio) {
   const distancia = Math.hypot(alvo.x - origem.x, alvo.y - origem.y);
-  const pretendido = parametrosToque(toque, distancia, atributo);
+  const pretendido = parametrosToque(toque, distancia, atributo, angulo);
   const sigma = desvioExecucao({ atributo, pressao, distancia });
   const nDir = aleatorio.normal();
   const nVel = aleatorio.normal();
@@ -753,6 +819,6 @@ export function executarToque({ toque, origem, alvo, atributo, pressao }, aleato
   return {
     direcao: Math.atan2(alvo.y - origem.y, alvo.x - origem.x) + sigma.direcao * nDir,
     velocidade: limitar(pretendido.velocidade * (1 + sigma.velocidade * nVel), vMin, vMax),
-    angulo: limitar(pretendido.angulo + sigma.angulo * nAng, aMin, aMax),
+    angulo: angulo ?? limitar(pretendido.angulo + sigma.angulo * nAng, aMin, aMax),
   };
 }

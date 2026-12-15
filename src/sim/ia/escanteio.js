@@ -1,10 +1,9 @@
 // @ts-check
 
-import { CAMPO, TEMPO, TOQUES } from '../../nucleo/campo.js';
+import { CAMPO, TOQUES } from '../../nucleo/campo.js';
 import { funcaoEscanteio, paraMetros } from '../../nucleo/esquema.js';
 import { limitar, limitar01 } from '../../nucleo/util.js';
-import { criarBola, lancar, passoBola } from '../bola.js';
-import { desvioExecucao } from './com-bola.js';
+import { alcanceMaximoAereo, executarToque } from './com-bola.js';
 
 /**
  * Escanteio de verdade (B27, D27). Funções puras: quem guarda o estado (o
@@ -16,7 +15,7 @@ import { desvioExecucao } from './com-bola.js';
  * - `area`: espalhados na grande área, nos pontos de {@link PONTOS_AREA}
  *   (primeiro pau, segundo pau, marca do pênalti, pequena área e mais seis),
  *   a pelo menos 4 m uns dos outros;
- * - `entrada`: na meia-lua ({@link PONTOS_ENTRADA}; do quarto em diante, na
+ * - `entrada`: na meia-lua ({@link PONTOS_ENTRADA}; do sexto em diante, na
  *   entrada da área, fora dela);
  * - `fica`: guarda o contra-ataque, na foto de ataque recuada até
  *   {@link X_MAX_FICA} (normalizado), sempre fora da área.
@@ -75,13 +74,16 @@ export const PONTOS_AREA = Object.freeze([
   Object.freeze({ dx: 8, dy: -12.5 }),
 ]);
 
-/** Pontos dos jogadores `entrada`: os três primeiros na meia-lua, os demais na entrada da área, fora dela. */
+/**
+ * Pontos dos jogadores `entrada`: os cinco primeiros no arco da meia-lua (raio 9 m a partir da marca do pênalti,
+ * fora da grande área), os demais na entrada da área, fora dela.
+ */
 export const PONTOS_ENTRADA = Object.freeze([
-  Object.freeze({ dx: 19.5, dy: 0 }),
-  Object.freeze({ dx: 18.2, dy: 4.2 }),
-  Object.freeze({ dx: 18.2, dy: -4.2 }),
-  Object.freeze({ dx: 18.5, dy: 10 }),
-  Object.freeze({ dx: 18.5, dy: -10 }),
+  Object.freeze({ dx: 20, dy: 0 }),
+  Object.freeze({ dx: 19.2, dy: 3.8 }),
+  Object.freeze({ dx: 19.2, dy: -3.8 }),
+  Object.freeze({ dx: 16.8, dy: 6.9 }),
+  Object.freeze({ dx: 16.8, dy: -6.9 }),
   Object.freeze({ dx: 22, dy: 6 }),
   Object.freeze({ dx: 22, dy: -6 }),
   Object.freeze({ dx: 25, dy: 0 }),
@@ -133,17 +135,6 @@ export function pontoDoEscanteio(atacante, canto, dx, dy) {
     x: atacante === 'casa' ? CAMPO.comprimento - dx : dx,
     y: CAMPO.largura / 2 + lado * dy,
   };
-}
-
-/**
- * O ponto está dentro da grande área que `atacante` ataca?
- * @param {Time} atacante
- * @param {Ponto} p metros
- * @param {number} [folga] m
- */
-export function naAreaAtacada(atacante, p, folga = 0) {
-  const dx = atacante === 'casa' ? CAMPO.comprimento - p.x : p.x;
-  return dx >= -folga && dx <= CAMPO.areaGrandeProfundidade + folga && Math.abs(p.y - CAMPO.largura / 2) <= CAMPO.areaGrandeLargura / 2 + folga;
 }
 
 /**
@@ -328,46 +319,6 @@ export function escolherAlvoCruzamento(companheiros, adversarios) {
   return null;
 }
 
-/** Passos de física no máximo na previsão do voo do cruzamento (6 s). */
-const MAX_PASSOS_VOO = Math.round(6 * TEMPO.fisicaHz);
-
-/**
- * Onde (m do ponto de partida) a bola lançada a {@link ANGULO_CRUZAMENTO}° com
- * `velocidade` toca o chão a primeira vez, e a altura máxima do centro dela no voo.
- * Mesma física de `passoBola`.
- * @param {number} velocidade m/s
- * @returns {{ alcance: number, alturaMax: number }}
- */
-export function vooCruzamento(velocidade) {
-  const b = criarBola();
-  lancar(b, velocidade, ANGULO_CRUZAMENTO, 0);
-  let alturaMax = b.z;
-  for (let i = 0; i < MAX_PASSOS_VOO && b.quiques === 0; i++) {
-    passoBola(b);
-    alturaMax = Math.max(alturaMax, b.z);
-  }
-  return { alcance: b.x, alturaMax };
-}
-
-/**
- * Velocidade (m/s, dentro da faixa do cruzamento) para a bola lançada a
- * {@link ANGULO_CRUZAMENTO}° tocar o chão a `distancia` m; fora do alcance da
- * faixa, o extremo dela. Busca binária (o alcance cresce com a velocidade).
- * @param {number} distancia m
- * @returns {number}
- */
-export function velocidadeCruzamento(distancia) {
-  let [lo, hi] = TOQUES.cruzamento.velocidade;
-  if (vooCruzamento(lo).alcance >= distancia) return lo;
-  if (vooCruzamento(hi).alcance <= distancia) return hi;
-  for (let i = 0; i < 20; i++) {
-    const m = (lo + hi) / 2;
-    if (vooCruzamento(m).alcance < distancia) lo = m;
-    else hi = m;
-  }
-  return (lo + hi) / 2;
-}
-
 /**
  * Faixa de profundidade (m da linha de fundo) do ponto de queda pretendido do cruzamento: longe da linha o
  * erro de direção não manda a bola para fora (nem para o gol), e longe da risca da grande área (16,5 m) o
@@ -387,7 +338,7 @@ export const PROFUNDIDADE_MAX_QUEDA = 13;
  */
 export function quedaPretendida(origem, alvo) {
   const d = Math.hypot(alvo.x - origem.x, alvo.y - origem.y);
-  const alcanceMax = vooCruzamento(TOQUES.cruzamento.velocidade[1]).alcance;
+  const alcanceMax = alcanceMaximoAereo('cruzamento', ANGULO_CRUZAMENTO);
   const f = d > alcanceMax && d > 0 ? alcanceMax / d : 1;
   const q = { x: origem.x + (alvo.x - origem.x) * f, y: origem.y + (alvo.y - origem.y) * f };
   const linha = origem.x < CAMPO.comprimento / 2 ? 0 : CAMPO.comprimento;
@@ -411,17 +362,6 @@ export function quedaPretendida(origem, alvo) {
  * @returns {{ velocidade: number, angulo: number, direcao: number }}
  */
 export function executarCruzamentoEscanteio({ origem, alvo, atributo, pressao }, aleatorio) {
-  const distancia = Math.hypot(alvo.x - origem.x, alvo.y - origem.y);
   const queda = quedaPretendida(origem, alvo);
-  const pretendida = velocidadeCruzamento(Math.hypot(queda.x - origem.x, queda.y - origem.y));
-  const sigma = desvioExecucao({ atributo, pressao, distancia });
-  const nDir = aleatorio.normal();
-  const nVel = aleatorio.normal();
-  aleatorio.normal();
-  const [vMin, vMax] = TOQUES.cruzamento.velocidade;
-  return {
-    direcao: Math.atan2(queda.y - origem.y, queda.x - origem.x) + sigma.direcao * nDir,
-    velocidade: limitar(pretendida * (1 + sigma.velocidade * nVel), vMin, vMax),
-    angulo: ANGULO_CRUZAMENTO,
-  };
+  return executarToque({ toque: 'cruzamento', origem, alvo: queda, atributo, pressao, angulo: ANGULO_CRUZAMENTO }, aleatorio);
 }

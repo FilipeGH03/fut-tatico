@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ordensDefensivas, golProprio, escolherPressionadores, atribuirZonas } from '../../src/sim/ia/marcacao.js';
-import { alvosDoTime } from '../../src/sim/ia/posicionamento.js';
+import {  } from '../../src/sim/ia/posicionamento.js';
 import { criarSimulacao } from '../../src/sim/simulacao.js';
 import { criarEsquema, paraMetros } from '../../src/nucleo/esquema.js';
 import { ESQUEMAS_PRONTOS } from '../../src/nucleo/esquemas-prontos.js';
 import { CAMPO } from '../../src/nucleo/campo.js';
+import { alvosComSaida } from '../fixtures/alvos.js';
 
 const DEFENSIVOS = new Set(['marcando', 'pressionando', 'cobrindo']);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -81,7 +82,7 @@ test('visitante defendendo: o mais proximo do portador da casa pressiona; marcad
   e.jogadores.find((j) => j.id === 3).marcacao = { tipo: 'individual', alvo: 9 };
   const jogadores = posicionados(e, 'visitante');
   const adv = { num: 9, x: 60, y: 30 };
-  const base = new Map(alvosDoTime(e, 'visitante', 'defesa', { x: 60, y: 34 }));
+  const base = new Map(alvosComSaida(e, 'visitante', 'defesa', { x: 60, y: 34 }));
   const ordens = ordensDefensivas({ esquema: e, time: 'visitante', jogadores, adversarios: [adv], base, portador: null });
   const o = ordens.get(3);
   assert.equal(o.estado, 'marcando');
@@ -92,7 +93,7 @@ test('ordensDefensivas: sem portador ninguem pressiona; sem adversario ninguem m
   const e = criarEsquema('4-3-3');
   e.jogadores.forEach((j) => { j.marcacao = { tipo: 'zona', raio: 30 }; });
   const jogadores = posicionados(e, 'casa');
-  const base = new Map(alvosDoTime(e, 'casa', 'defesa', { x: 50, y: 34 }));
+  const base = new Map(alvosComSaida(e, 'casa', 'defesa', { x: 50, y: 34 }));
   const entrada = { esquema: e, time: 'casa', jogadores, adversarios: [], base, portador: null };
   const antes = JSON.stringify([e, jogadores, [...base]]);
   const ordens = ordensDefensivas(entrada);
@@ -104,7 +105,7 @@ test('ordensDefensivas: sem portador ninguem pressiona; sem adversario ninguem m
 test('ordensDefensivas: todos ocupados -> sem ordens; goleiro nunca recebe ordem mesmo sendo o mais perto', () => {
   const e = criarEsquema('4-4-2');
   const jogadores = posicionados(e, 'casa');
-  const base = new Map(alvosDoTime(e, 'casa', 'defesa', { x: 10, y: 34 }));
+  const base = new Map(alvosComSaida(e, 'casa', 'defesa', { x: 10, y: 34 }));
   const goleiro = e.jogadores.find((j) => j.funcao === 'goleiro').id;
   const gp = jogadores.find((j) => j.num === goleiro);
   const portador = { num: 9, x: gp.x + 1, y: gp.y };
@@ -131,7 +132,7 @@ test('cobertura: coberto que nao pressiona nao libera a vaga; base sem a vaga na
   e.time.pressao = 0.5;
   e.jogadores.find((j) => j.id === 7).cobre = 6;
   const jogadores = posicionados(e, 'casa');
-  const base = new Map(alvosDoTime(e, 'casa', 'defesa', { x: 50, y: 34 }));
+  const base = new Map(alvosComSaida(e, 'casa', 'defesa', { x: 50, y: 34 }));
   const p6 = jogadores.find((j) => j.num === 6);
   const portador = { num: 10, x: p6.x + 40, y: p6.y };
   const o = ordensDefensivas({ esquema: e, time: 'casa', jogadores, adversarios: [portador], base, portador });

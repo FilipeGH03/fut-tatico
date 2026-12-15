@@ -70,7 +70,8 @@ test('gol: depois da pausa o outro time faz a saída de bola no centro, e o jogo
   ate(sim, 'saida', 400);
   const s = sim.estado();
   assert.equal(s.fase, 'saida');
-  assert.ok(s.t - tGol >= 2.9 && s.t - tGol < 3.2, `pausa do gol: ${s.t - tGol}`);
+  // B31: a pausa dura no mínimo 3 s e segue até todos chegarem ao próprio campo (limite de 30 s).
+  assert.ok(s.t - tGol >= 2.9 && s.t - tGol <= 30.1, `pausa do gol: ${s.t - tGol}`);
   assert.equal(s.bola.x, 52.5);
   assert.equal(s.bola.y, 34);
   assert.equal(s.posse, 'visitante');
@@ -350,8 +351,9 @@ test('passe: resultado certo, interceptado e errado quando a bola é tocada de n
 test('chute: gol, fora, bloqueado e defesa', () => {
   // gol
   const a = nova();
-  a.interno.registrarChute({ de: 'casa-9', xDest: 105, yDest: 34 });
-  lancarBola(a.interno, { x: 100, y: 34, z: 1, vx: 25 });
+  // B39 (D35): chute forte no goleiro, que o alcança mas não segura, sai espalmado; o gol aqui vai no canto, longe do alcance dele.
+  a.interno.registrarChute({ de: 'casa-9', xDest: 105, yDest: 31 });
+  lancarBola(a.interno, { x: 100, y: 31, z: 1, vx: 25 });
   ate(a.sim, 'gol');
   assert.equal(porTipo(a.sim, 'chute')[0].resultado, 'gol');
   assert.equal(porTipo(a.sim, 'chute')[0].time, 'casa');
