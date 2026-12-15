@@ -1481,8 +1481,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       if (!caminho.desvio) continue;
       // Dentro do campo (com folga): o desvio sem frenagem passa direto pelo ponto e não pode levar ninguém além da linha.
       const ponto = { x: limitar(caminho.x, MARGEM_DESVIO, CAMPO.comprimento - MARGEM_DESVIO), y: limitar(caminho.y, MARGEM_DESVIO, CAMPO.largura - MARGEM_DESVIO) };
-      // Na saída de bola (D25) o ponto também fica na região permitida a quem não cobra.
-      a.desvio = timeSaida === null ? ponto : restringirNaSaida(ponto, a.time, a.time !== timeSaida);
+      a.desvio = ponto;
     }
   }
 
