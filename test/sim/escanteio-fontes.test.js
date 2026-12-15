@@ -127,6 +127,11 @@ test('chute forte que o goleiro nao segura: sai espalmado, o chute fecha como de
     }
     assert.ok(!ev.some((e) => e.tipo === 'gol' && e.time === 'visitante'), `seed ${seed}: sem gol contra do goleiro`);
     if (chute.resultado === 'defesa' && !esc) espalmadasEmJogo += 1;
+    // Contrato 1.3: a espalmada tira a bola do ataque, entao o time do goleiro recupera a posse (como na defesa segurada).
+    if (chute.resultado === 'defesa') {
+      const rec = ev.find((e) => e.tipo === 'recuperacao' && e.time === 'visitante' && e.t >= chute.t);
+      assert.ok(rec && rec.de === 'visitante-1', `seed ${seed}: espalmada sem recuperacao do goleiro`);
+    }
   }
   assert.ok(escanteios >= 8, `escanteios por espalmada: ${escanteios} de 60`);
   assert.ok(espalmadasEmJogo >= 1, 'parte das espalmadas fica em jogo');
@@ -312,7 +317,11 @@ test('cruzamento cortado pelo defensor: o passe fecha como interceptado e a bola
     const { novos } = cruzar({ seed });
     const passe = novos.find((e) => e.tipo === 'passe');
     const esc = novos.find((e) => e.tipo === 'escanteio');
-    if (passe.resultado === 'interceptado') cortados += 1;
+    if (passe.resultado === 'interceptado') {
+      cortados += 1;
+      // Contrato 1.3: o corte tira a bola do ataque, entao o time que defendeu recupera a posse.
+      assert.ok(novos.some((e) => e.tipo === 'recuperacao' && e.time === 'visitante' && e.t >= passe.t), `seed ${seed}: corte sem recuperacao`);
+    }
     // Escanteio sem chute no meio: so pode ter vindo do corte (com chute, a espalmada do goleiro tambem gera escanteio).
     if (esc && !novos.some((e) => e.tipo === 'chute')) {
       assert.equal(esc.time, 'casa', `seed ${seed}: escanteio de quem cruzou`);

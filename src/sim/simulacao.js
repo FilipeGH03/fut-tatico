@@ -857,6 +857,18 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
   }
 
   /**
+   * B39: toque de defesa (espalmada do goleiro, corte do cruzamento) que tira a bola do ataque: o defensor toca e, se o
+   * último toque era do adversário, o time dele ganha a posse (evento `recuperacao`, como na interceptação normal).
+   * Sem isso o domínio seguinte, do mesmo time, não emitiria o evento (o último toque já seria dele).
+   * @param {Atleta} a
+   */
+  function tocarRecuperando(a) {
+    const mudouTime = ultimoToque !== null && ultimoToque.time !== a.time;
+    tocar(a);
+    if (mudouTime) emitir({ tipo: 'recuperacao', time: a.time, de: a.id, x: a.corpo.x, y: a.corpo.y });
+  }
+
+  /**
    * `de` tira a bola de `portador`: evento `desarme`, depois `recuperacao`.
    * @param {Atleta} de
    * @param {Atleta} portador
@@ -923,7 +935,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
 
   /**
    * B39 (D35): o goleiro não segurou um chute forte ao alcance: pode espalmá-lo (`espalmarChute`). Espalmou: o goleiro toca
-   * na bola (o chute fecha como `defesa`, sem `recuperacao`, e o último toque é dele, então a bola para fora pela linha de
+   * na bola (o chute fecha como `defesa`, emite `recuperacao` e o último toque é dele, então a bola para fora pela linha de
    * fundo é escanteio de quem chutou) e a bola sai para o fundo ou para o lado. Só vale para um chute (`chutePendente`) do adversário.
    * @param {Atleta} a o goleiro
    * @param {number} velocidadeRelativa m/s, bola em relação ao goleiro
@@ -933,7 +945,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
     if (!chutePendente || chutePendente.time === a.time) return false;
     const e = espalmarChute({ time: a.time, bola, velocidadeRelativa }, aleatorio);
     if (!e) return false;
-    tocar(a);
+    tocarRecuperando(a);
     bola.vx = e.vx;
     bola.vy = e.vy;
     bola.vz = e.vz;
@@ -959,7 +971,7 @@ export function criarNucleoSimulacao(opcoes, ajusteInicio) {
       proximoCorte.set(a.id, t + INTERVALO_TENTATIVA);
       if (aleatorio.proximo() >= probabilidadeCorte(a.esquema.atributos.desarme)) continue;
       const corte = cortarCruzamento({ time: a.time, bola }, aleatorio);
-      tocar(a);
+      tocarRecuperando(a);
       bola.vx = corte.vx;
       bola.vy = corte.vy;
       bola.vz = corte.vz;
